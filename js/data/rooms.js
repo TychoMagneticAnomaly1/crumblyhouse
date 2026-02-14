@@ -1,0 +1,173 @@
+// ── Room Definitions ──
+// 17 named rooms, each with bounds, connections, and descriptions
+
+export const rooms = {
+    // ── Ground Floor ──
+    'grand-foyer': {
+        name: 'The Grand Foyer',
+        description: 'A wide, beautiful entryway. A sweeping staircase curves upward like a frozen river. The air smells of dust and old wood.',
+        floor: 0,
+        // Room bounds in world space (for geometry generation)
+        bounds: { x: -4, z: -5, width: 8, depth: 6 },
+        floorY: 0,
+        ceilingY: 4.5,
+        connections: ['living-room', 'dining-room', 'hallway', 'upstairs-hallway', 'exterior'],
+        hasDoor: { 'exterior': true },
+    },
+    'living-room': {
+        name: 'The Living Room',
+        description: 'Comfortable but decayed elegance. A fireplace yawns dark and cold. The grandfather clock stopped long ago.',
+        floor: 0,
+        bounds: { x: -12, z: -5, width: 6, depth: 6 },
+        floorY: 0,
+        ceilingY: 3.5,
+        connections: ['grand-foyer', 'hallway'],
+    },
+    'kitchen': {
+        name: 'The Kitchen',
+        description: 'An old stove, a deep ceramic sink, hanging pots like sleeping bats. A warm room gone cold.',
+        floor: 0,
+        bounds: { x: -12, z: -13, width: 6, depth: 6 },
+        floorY: 0,
+        ceilingY: 3.5,
+        connections: ['hallway', 'pantry', 'dining-room'],
+    },
+    'pantry': {
+        name: 'The Pantry',
+        description: 'Shelves of dusty jars and tins. Something has been at the flour — tiny tracks in the dust.',
+        floor: 0,
+        bounds: { x: -12, z: -17, width: 4, depth: 3 },
+        floorY: 0,
+        ceilingY: 3,
+        connections: ['kitchen'],
+    },
+    'dining-room': {
+        name: 'The Dining Room',
+        description: 'A long table set for guests who never came. The chandelier hangs still. The china cabinet watches.',
+        floor: 0,
+        bounds: { x: 4, z: -5, width: 6, depth: 6 },
+        floorY: 0,
+        ceilingY: 3.5,
+        connections: ['grand-foyer', 'kitchen', 'hallway'],
+    },
+    'study': {
+        name: 'The Study',
+        description: 'Papers everywhere. A desk drowning in correspondence. The leather chair still holds the shape of its last occupant.',
+        floor: 0,
+        bounds: { x: 4, z: -13, width: 6, depth: 6 },
+        floorY: 0,
+        ceilingY: 3.5,
+        connections: ['hallway'],
+        locked: true,
+        requiredKey: 'skeleton-key',
+    },
+    'hallway': {
+        name: 'The Hallway',
+        description: 'A long corridor. The wallpaper peels in slow curls. Doors line each side like sleeping sentinels.',
+        floor: 0,
+        bounds: { x: -4, z: -17, width: 8, depth: 12 },
+        floorY: 0,
+        ceilingY: 3.5,
+        connections: ['grand-foyer', 'living-room', 'kitchen', 'dining-room', 'study', 'basement'],
+    },
+
+    // ── Upstairs ──
+    'upstairs-hallway': {
+        name: 'The Upstairs Hallway',
+        description: 'The floorboards creak with memory. Closed doors hold their breath. A narrow stair leads up to the attic.',
+        floor: 1,
+        bounds: { x: -4, z: -15, width: 8, depth: 10 },
+        floorY: 4.5,
+        ceilingY: 8,
+        connections: ['grand-foyer', 'master-bedroom', 'childrens-room', 'guest-room', 'sewing-room', 'bathroom', 'attic'],
+    },
+    'master-bedroom': {
+        name: 'The Master Bedroom',
+        description: 'A large bed, still made. The wardrobe door hangs open. The vanity mirror reflects only dust.',
+        floor: 1,
+        bounds: { x: -12, z: -5, width: 6, depth: 6 },
+        floorY: 4.5,
+        ceilingY: 8,
+        connections: ['upstairs-hallway'],
+    },
+    'childrens-room': {
+        name: "The Children's Room",
+        description: 'A small bed with a faded quilt. A toy chest overflows with forgotten joy. Crayon drawings cover the walls.',
+        floor: 1,
+        bounds: { x: -12, z: -13, width: 5, depth: 5 },
+        floorY: 4.5,
+        ceilingY: 8,
+        connections: ['upstairs-hallway'],
+    },
+    'guest-room': {
+        name: 'The Guest Room',
+        description: 'Sparse but once-pretty. A writing desk sits by the window, bathed in pale light. Someone left a letter unfinished.',
+        floor: 1,
+        bounds: { x: 4, z: -5, width: 6, depth: 5 },
+        floorY: 4.5,
+        ceilingY: 8,
+        connections: ['upstairs-hallway'],
+    },
+    'sewing-room': {
+        name: 'The Sewing Room',
+        description: 'A headless mannequin stands guard. Fabric scraps and thread spools everywhere. The treadle machine sits ready.',
+        floor: 1,
+        bounds: { x: 4, z: -12, width: 5, depth: 5 },
+        floorY: 4.5,
+        ceilingY: 8,
+        connections: ['upstairs-hallway'],
+    },
+    'bathroom': {
+        name: 'The Bathroom',
+        description: 'A clawfoot tub, dry as bone. The mirror is cracked in a spiderweb pattern. The medicine cabinet creaks.',
+        floor: 1,
+        bounds: { x: 4, z: -17, width: 4, depth: 4 },
+        floorY: 4.5,
+        ceilingY: 8,
+        connections: ['upstairs-hallway'],
+    },
+
+    // ── Attic ──
+    'attic': {
+        name: 'The Attic',
+        description: 'Sloped ceilings press close. Trunks and old clothes piled high. Cobwebs drape like lace curtains. A single bare bulb.',
+        floor: 2,
+        bounds: { x: -4, z: -10, width: 8, depth: 8 },
+        floorY: 8,
+        ceilingY: 11,
+        connections: ['upstairs-hallway', 'attic-nook'],
+    },
+    'attic-nook': {
+        name: 'The Attic Nook',
+        description: 'A hidden corner behind stacked boxes. Someone made this their secret place. There is something here.',
+        floor: 2,
+        bounds: { x: -4, z: -14, width: 4, depth: 3 },
+        floorY: 8,
+        ceilingY: 10,
+        connections: ['attic'],
+        hidden: true,
+    },
+
+    // ── Basement ──
+    'basement': {
+        name: 'The Basement',
+        description: 'Stone walls sweat in the gloom. A wine rack, a coal chute, a workbench. The echoes down here have echoes.',
+        floor: -1,
+        bounds: { x: -6, z: -12, width: 12, depth: 10 },
+        floorY: -3.5,
+        ceilingY: 0,
+        connections: ['hallway', 'root-cellar'],
+    },
+    'root-cellar': {
+        name: 'The Root Cellar',
+        description: 'Shelves of old preserves, their labels faded to ghosts. A locked chest sits in the corner, heavy with secrets.',
+        floor: -1,
+        bounds: { x: -6, z: -16, width: 5, depth: 3 },
+        floorY: -3.5,
+        ceilingY: -0.5,
+        connections: ['basement'],
+    },
+};
+
+export const roomList = Object.keys(rooms);
+export const roomCount = roomList.length;

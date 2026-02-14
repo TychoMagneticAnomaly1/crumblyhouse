@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Crumbly</title>
+    <link rel="stylesheet" href="css/style.css">
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.7/dist/gsap.min.js"></script>
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+        }
+    }
+    </script>
+</head>
+<body>
+    <!-- Loading Screen -->
+    <div id="loading">
+        <h1>CRUMBLY</h1>
+        <p>Sketching the house...</p>
+    </div>
+
+    <!-- Game Container -->
+    <div id="game-container">
+        <canvas id="game-canvas"></canvas>
+
+        <!-- Back button -->
+        <button id="back-btn" aria-label="Go back">&larr;</button>
+
+        <!-- Room name display -->
+        <div id="room-name" class="ui-text"></div>
+
+        <!-- Description text -->
+        <div id="description" class="ui-text"></div>
+
+        <!-- Hint text -->
+        <div id="hint" class="ui-text hidden"></div>
+
+        <!-- Inventory bar -->
+        <div id="inventory-bar">
+            <div id="inventory-items"></div>
+        </div>
+
+        <!-- Item tooltip -->
+        <div id="item-tooltip"></div>
+    </div>
+
+    <!-- Text modal (for readable notes/letters) -->
+    <div id="text-modal" class="modal hidden">
+        <div id="text-modal-content">
+            <div id="text-modal-body"></div>
+            <button id="text-modal-close" class="modal-close">Close</button>
+        </div>
+    </div>
+
+    <!-- Photo modal (for enlarged framed photos) -->
+    <div id="photo-modal" class="modal hidden">
+        <img id="photo-modal-image" alt="Photograph" />
+        <button id="photo-modal-close" class="modal-close" style="position:absolute; bottom: 40px;">Close</button>
+    </div>
+
+    <script type="module" src="js/main.js"></script>
+</body>
+</html>
