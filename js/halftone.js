@@ -25,8 +25,8 @@ let tiltShiftPass = null;
 let desatPass = null;
 
 function createFlashlight() {
-    // Massive wide spotlight — floods the entire room with warm light
-    flashlightSpot = new THREE.SpotLight(0xffe0b0, 8.0, 60, Math.PI / 2.0, 0.3, 0.6);
+    // Bright wide spotlight — floods the room, makes dust motes glint
+    flashlightSpot = new THREE.SpotLight(0xffe0b0, 18.0, 60, Math.PI / 2.0, 0.25, 0.5);
     flashlightSpot.castShadow = false;
     flashlightSpot.visible = false;
 
@@ -36,8 +36,8 @@ function createFlashlight() {
     scene.add(flashlightSpot);
     scene.add(flashlightTarget);
 
-    // Strong ambient fill for interior — see room shapes everywhere
-    ambientInterior = new THREE.AmbientLight(0x2a2530, 0.7);
+    // Dim ambient fill for interior — just enough to see room shapes
+    ambientInterior = new THREE.AmbientLight(0x2a2530, 0.4);
     ambientInterior.visible = false;
     scene.add(ambientInterior);
 }
@@ -95,8 +95,8 @@ export function fadeFlashlightUp(duration = 2.0) {
     const proxy = { spotIntensity: 0, ambientIntensity: 0 };
     const gsap = window.gsap;
     gsap.to(proxy, {
-        spotIntensity: 8.0,
-        ambientIntensity: 0.7,
+        spotIntensity: 18.0,
+        ambientIntensity: 0.5,
         duration: duration,
         ease: 'power2.in',
         onUpdate: () => {

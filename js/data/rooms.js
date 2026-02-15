@@ -200,3 +200,50 @@ export const rooms = {
 
 export const roomList = Object.keys(rooms);
 export const roomCount = roomList.length;
+
+// ── Sequential Tour Order ──
+// The canonical order rooms are visited when tapping through the house.
+// Ground floor first (natural path from foyer), then upstairs, attic, basement.
+
+export const roomSequence = [
+    'grand-foyer',
+    'living-room',
+    'dining-room',
+    'hallway',
+    'kitchen',
+    'pantry',
+    'study',
+    'upstairs-hallway',
+    'master-bedroom',
+    'childrens-room',
+    'guest-room',
+    'sewing-room',
+    'bathroom',
+    'attic',
+    'attic-nook',
+    'basement',
+    'root-cellar',
+];
+
+// ── Room Entry Nodes ──
+// The camera node you arrive at when entering each room.
+
+export const roomEntryNodes = {
+    'grand-foyer': 'foyer-entry',
+    'living-room': 'living-room-entry',
+    'dining-room': 'dining-entry',
+    'hallway': 'hallway-entry',
+    'kitchen': 'kitchen-entry',
+    'pantry': 'pantry-door',
+    'study': 'study-entry',
+    'upstairs-hallway': 'upstairs-landing',
+    'master-bedroom': 'master-entry',
+    'childrens-room': 'childrens-entry',
+    'guest-room': 'guest-entry',
+    'sewing-room': 'sewing-entry',
+    'bathroom': 'bathroom-entry',
+    'attic': 'attic-entry',
+    'attic-nook': 'attic-nook-entry',
+    'basement': 'basement-entry',
+    'root-cellar': 'root-cellar-entry',
+};

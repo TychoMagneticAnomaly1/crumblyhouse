@@ -14,10 +14,23 @@ import { camera, houseGroup, furnitureGroup, exteriorGroup } from './scene.js';
 import { gameState, setFogInterior, setFogExterior } from './main.js';
 import { showRoomName, showDescription, hideDescription, hideRoomName, showRoomMenu, hideRoomMenu, refreshRoomMenu } from './ui.js';
 import { setFlashlight, fadeFlashlightUp } from './halftone.js';
+import { cameraNodes } from './data/nodes.js';
+import { rooms, roomEntryNodes } from './data/rooms.js';
 
 const gsap = window.gsap;
 
 // ── State ──
+
+let triggerGhostDoorwayCallback = null;
+let flythroughLandCallback = null;
+
+export function registerGhostDoorwayCallback(fn) {
+    triggerGhostDoorwayCallback = fn;
+}
+
+export function registerFlythroughLandCallback(fn) {
+    flythroughLandCallback = fn;
+}
 
 let isFlying = false;
 let hasFlown = false;
@@ -154,33 +167,12 @@ function buildRailWaypoints() {
             // ── FOYER — step inside, look up at double-height ceiling ──
             { pos: [0, GROUND_EYE, 0], look: [0, 5, -4], t: 17, roomName: 'The Grand Foyer' },
 
-            // ── STAIRCASE PAUSE — the one stop ──
-            { pos: [0, GROUND_EYE, -2], look: [0, 4.5, -5], t: 19 },
-            { pos: [0, GROUND_EYE, -2], look: [-6, GROUND_EYE + 0.5, -3], t: 22 },
-            { pos: [0, GROUND_EYE, -2], look: [6, GROUND_EYE + 0.5, -3], t: 25 },
-            { pos: [0, GROUND_EYE, -2], look: [0, 5, -6], t: 27 },
-
-            // ── CLIMBING GRAND STAIRCASE ──
-            { pos: [0, 2.0, -3], look: [0, 4.5, -6], t: 29 },
-            { pos: [0, 3.0, -4.2], look: [0, 5, -7], t: 31 },
-            { pos: [0, 4.0, -5.5], look: [0, 5.5, -7.5], t: 33 },
-            { pos: [0, 5.5, -7], look: [0, UPPER_EYE, -9], t: 35 },
-
-            // ── UPSTAIRS HALLWAY ──
-            { pos: [0, UPPER_EYE, -8], look: [-3, UPPER_EYE, -6], t: 37, roomName: 'The Upstairs Hallway' },
-            { pos: [0, UPPER_EYE, -10], look: [0, 7.5, -13], t: 39 },
-            { pos: [0, UPPER_EYE, -12.5], look: [0, 8, -10], t: 41 },
-
-            // ── CLIMBING ATTIC STAIRS ──
-            { pos: [0, 7.0, -11.5], look: [0, 9, -9], t: 43 },
-            { pos: [0, 8.5, -10], look: [1, 9.5, -7], t: 45 },
-
-            // ── ATTIC ──
-            { pos: [0, ATTIC_EYE, -5], look: [-3, 9.2, -7], t: 47, roomName: 'The Attic' },
-            { pos: [0.5, ATTIC_EYE, -5.5], look: [3, 9, -7.5], t: 50 },
-            { pos: [1.5, ATTIC_EYE, -6], look: [3, 8.5, -7], t: 52 },
-            { pos: [2, ATTIC_EYE, -6.2], look: [3, 8.5, -7], t: 54 },
-            { pos: [2.5, 9.2, -6.2], look: [3, 8.2, -6.95], t: 57, event: 'landOnPhoto' },
+            // ── STAIRCASE PAUSE — gaze at the painting between the staircases ──
+            { pos: [0, GROUND_EYE, -1.5], look: [0, 3.5, -7], t: 19 },
+            // Look left — ghost walks past the living room doorway
+            { pos: [0, GROUND_EYE, -1.5], look: [-6, GROUND_EYE + 0.5, -3], t: 22, event: 'ghostDoorway' },
+            // Look back up at the painting
+            { pos: [0, GROUND_EYE, -1.5], look: [0, 3.5, -7], t: 25, event: 'landInFoyer' },
         ],
     };
 }
@@ -196,16 +188,20 @@ function buildTimeline() {
             isFlying = false;
             gameState.isTransitioning = false;
             gameState.inputEnabled = true;
-            gameState.currentNode = 'attic-entry';
-            gameState.currentRoom = 'attic';
+            gameState.currentNode = 'foyer-entry';
+            gameState.currentRoom = 'grand-foyer';
 
-            showDescription('A photograph, propped against the chimney brick. Dusty glass, a wooden frame. Someone left this here to be found.', true);
+            if (!gameState.discoveredRooms.includes('grand-foyer')) {
+                gameState.discoveredRooms.push('grand-foyer');
+            }
 
-            refreshRoomMenu('attic');
+            showDescription('A vast, breathtaking entrance hall. The ceiling soars to twice the height of any room.');
+
+            refreshRoomMenu('grand-foyer');
             showRoomMenu();
 
-            const backBtn = document.getElementById('back-btn');
-            if (backBtn) backBtn.classList.add('visible');
+            // Sync FPV yaw/pitch from final camera direction
+            if (flythroughLandCallback) flythroughLandCallback();
         },
     });
 
@@ -261,6 +257,12 @@ function buildTimeline() {
                     fadeFlashlightUp(2.0);
                     showRoomMenu();
                 }
+                if (wp.event === 'ghostDoorway') {
+                    // Ghost walks past the open doorway on the left
+                    if (typeof triggerGhostDoorwayCallback === 'function') {
+                        triggerGhostDoorwayCallback();
+                    }
+                }
                 if (wp.roomName) {
                     showRoomName(wp.roomName);
                 }
@@ -293,13 +295,14 @@ function buildWindowExitTimeline() {
             hideRoomMenu();
             hideDescription();
             hideRoomName();
-            const backBtn = document.getElementById('back-btn');
-            if (backBtn) backBtn.classList.remove('visible');
 
-            // Re-show the title overlay
+            // Re-show the title overlay with fade
             const titleOverlay = document.getElementById('title-overlay');
             if (titleOverlay) {
                 titleOverlay.style.display = '';
+                titleOverlay.style.transition = 'opacity 1.5s ease';
+                // Force reflow before removing hidden class so transition plays
+                titleOverlay.offsetHeight;
                 titleOverlay.classList.remove('hidden');
             }
         },
@@ -389,10 +392,15 @@ export function startFlythrough() {
     gameState.isTransitioning = true;
     gameState.inputEnabled = false;
 
-    // Hide the title overlay (keep in DOM so it can be re-shown on home)
+    // Hide the title overlay immediately — no fade, just gone
     const titleOverlay = document.getElementById('title-overlay');
     if (titleOverlay) {
+        titleOverlay.style.transition = 'none';
         titleOverlay.classList.add('hidden');
+        // Remove from layout after a frame
+        requestAnimationFrame(() => {
+            titleOverlay.style.display = 'none';
+        });
     }
 
     hideRoomMenu();
@@ -418,6 +426,161 @@ export function startReverseFlythrough() {
     hideRoomName();
 
     const tl = buildWindowExitTimeline();
+    tl.play();
+}
+
+// ── BFS Pathfinding through camera node graph ──
+// Finds shortest path from one node to another via connections.
+
+function bfsPath(fromNodeId, toNodeId) {
+    if (fromNodeId === toNodeId) return [fromNodeId];
+
+    const queue = [[fromNodeId]];
+    const visited = new Set([fromNodeId]);
+
+    while (queue.length > 0) {
+        const path = queue.shift();
+        const current = path[path.length - 1];
+        const node = cameraNodes[current];
+        if (!node) continue;
+
+        for (const neighbor of (node.connections || [])) {
+            if (visited.has(neighbor)) continue;
+
+            // Skip locked nodes unless we have the key
+            const neighborNode = cameraNodes[neighbor];
+            if (neighborNode?.requiresAction?.type === 'unlock') {
+                const key = neighborNode.requiresAction.key;
+                if (!gameState.inventory.includes(key) && gameState.objectStates[neighbor] !== 'unlocked') {
+                    continue;
+                }
+            }
+
+            const newPath = [...path, neighbor];
+            if (neighbor === toNodeId) return newPath;
+
+            visited.add(neighbor);
+            queue.push(newPath);
+        }
+    }
+
+    // No path found — fall back to direct jump
+    return [fromNodeId, toNodeId];
+}
+
+// ── Fly To Room ──
+// BFS pathfinds through camera nodes, builds a GSAP timeline visiting each.
+
+export function flyToRoom(targetRoomId, onComplete) {
+    if (isFlying || gameState.isTransitioning) return;
+
+    const targetNodeId = roomEntryNodes[targetRoomId];
+    if (!targetNodeId || !cameraNodes[targetNodeId]) return;
+    if (gameState.currentNode === targetNodeId) {
+        // Already there
+        if (onComplete) onComplete();
+        return;
+    }
+
+    const path = bfsPath(gameState.currentNode, targetNodeId);
+    if (path.length < 2) {
+        if (onComplete) onComplete();
+        return;
+    }
+
+    isFlying = true;
+    gameState.isTransitioning = true;
+    gameState.inputEnabled = false;
+
+    hideDescription();
+
+    // Build timeline from path
+    const firstNode = cameraNodes[path[0]];
+    const proxy = {
+        px: camera.position.x,
+        py: camera.position.y,
+        pz: camera.position.z,
+        lx: firstNode.lookAt.x,
+        ly: firstNode.lookAt.y,
+        lz: firstNode.lookAt.z,
+    };
+
+    const tl = gsap.timeline({
+        onComplete: () => {
+            isFlying = false;
+            gameState.isTransitioning = false;
+            gameState.inputEnabled = true;
+            gameState.currentNode = targetNodeId;
+
+            const targetNode = cameraNodes[targetNodeId];
+            if (targetNode.room && targetNode.room !== gameState.currentRoom) {
+                gameState.currentRoom = targetNode.room;
+                const room = rooms[targetNode.room];
+                if (room) {
+                    showRoomName(room.name);
+                    if (!gameState.discoveredRooms.includes(targetNode.room)) {
+                        gameState.discoveredRooms.push(targetNode.room);
+                    }
+                }
+            }
+
+            if (targetNode.description) {
+                showDescription(targetNode.description);
+            }
+
+            refreshRoomMenu(targetNode.room);
+            showRoomMenu();
+
+            // Sync FPV yaw/pitch from final camera direction
+            if (flythroughLandCallback) flythroughLandCallback();
+
+            if (onComplete) onComplete();
+        },
+    });
+
+    // Duration per hop — faster for long paths, slower for short
+    const baseHopTime = path.length <= 3 ? 1.2 : 0.8;
+
+    let lastRoom = firstNode?.room || null;
+
+    for (let i = 1; i < path.length; i++) {
+        const wp = cameraNodes[path[i]];
+        const pos = wp.position;
+        const look = wp.lookAt;
+
+        // Detect floor transitions for smoother easing
+        const prevWp = cameraNodes[path[i - 1]];
+        const yDiff = Math.abs(pos.y - prevWp.position.y);
+        const isFloorChange = yDiff > 2;
+        const hopTime = isFloorChange ? baseHopTime * 1.5 : baseHopTime;
+
+        tl.to(proxy, {
+            px: pos.x,
+            py: pos.y,
+            pz: pos.z,
+            lx: look.x,
+            ly: look.y,
+            lz: look.z,
+            duration: hopTime,
+            ease: isFloorChange ? 'power2.inOut' : 'power1.inOut',
+            onUpdate: () => {
+                camera.position.set(proxy.px, proxy.py, proxy.pz);
+                camera.lookAt(proxy.lx, proxy.ly, proxy.lz);
+            },
+            onStart: () => {
+                // Show room name when entering a new room
+                if (wp.room && wp.room !== lastRoom) {
+                    lastRoom = wp.room;
+                    const room = rooms[wp.room];
+                    if (room && i < path.length - 1) {
+                        // Brief flash of intermediate room names
+                        showRoomName(room.name);
+                    }
+                }
+            },
+        });
+    }
+
     tl.play();
 }
 

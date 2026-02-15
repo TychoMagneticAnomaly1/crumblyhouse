@@ -149,42 +149,13 @@ function createGhostSheet() {
     const positions = bodyGeo.attributes.position;
     body.userData.origPositions = new Float32Array(positions.array);
 
-    // ── Pinprick heart core — tiny intense point of light ──
-    const heartGeo = new THREE.SphereGeometry(0.04, 12, 12);
-    const heartMat = new THREE.MeshBasicMaterial({
-        color: 0xeef4ff,
-        transparent: true,
-        opacity: 1.0,
-        fog: false,
-        depthWrite: false,
-    });
-    const heart = new THREE.Mesh(heartGeo, heartMat);
-    heart.position.set(0, 1.4, 0);
-    group.add(heart);
-
-    // Tight soft halo — bloom catches this for the glow spread
-    const haloGeo = new THREE.SphereGeometry(0.12, 12, 12);
-    const haloMat = new THREE.MeshBasicMaterial({
-        color: 0xbbddff,
-        transparent: true,
-        opacity: 0.65,
-        fog: false,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-    });
-    const halo = new THREE.Mesh(haloGeo, haloMat);
-    halo.position.set(0, 1.4, 0);
-    group.add(halo);
-
-    // Concentrated point light — bright near source, falls off with distance squared
-    const light = new THREE.PointLight(0x99ccff, 40.0, 30, 2.0);
+    // Subtle point light — soft ambient glow around the ghost
+    const light = new THREE.PointLight(0x99ccff, 15.0, 20, 2.0);
     light.position.set(0, 1.4, 0);
     group.add(light);
 
     group.userData.bodyMesh = body;
     group.userData.light = light;
-    group.userData.heart = heart;
-    group.userData.halo = halo;
 
     return group;
 }
@@ -194,26 +165,13 @@ function animateSheet(group, time) {
     const body = group.userData.bodyMesh;
     if (!body) return;
 
-    // Pulse the pinprick heart — stays bright, subtle throb
-    const heart = group.userData.heart;
-    const halo = group.userData.halo;
-    if (heart) {
-        const pulse = 0.85 + Math.sin(time * 2.0) * 0.15;
-        heart.material.opacity = pulse;
-    }
-    if (halo) {
-        const haloPulse = 0.35 + Math.sin(time * 2.0 + 0.5) * 0.15;
-        halo.material.opacity = haloPulse;
-        halo.scale.setScalar(1.0 + Math.sin(time * 1.5) * 0.15);
-    }
-
-    // Shimmer the point light — flickering pinprick casting onto walls/floor
+    // Shimmer the point light — gentle flickering glow
     const light = group.userData.light;
     if (light) {
-        const flicker = Math.sin(time * 3.2) * 0.3
-            + Math.sin(time * 5.7 + 1.0) * 0.2
-            + Math.sin(time * 1.1) * 0.15;
-        light.intensity = 35.0 + flicker * 18.0;
+        const flicker = Math.sin(time * 3.2) * 0.15
+            + Math.sin(time * 5.7 + 1.0) * 0.1
+            + Math.sin(time * 1.1) * 0.08;
+        light.intensity = 15.0 + flicker * 8.0;
     }
 
     // Update ethereal shader time
@@ -337,6 +295,10 @@ let currentWaypoint = 0;
 let waypointProgress = 0;
 let facingAngle = 0; // smoothed rotation
 
+// Global speed scalar — lower = slower ghost
+// 0.5 means the ghost takes twice as long to walk each segment
+const GHOST_SPEED = 0.45;
+
 // Ghost height offset — the group origin sits at the ghost's feet,
 // so position.y = floorY puts feet on the ground.
 // "Human level" means feet on the floor, head at ~2.35 above.
@@ -447,7 +409,7 @@ function updateInteriorGhost(delta) {
 
     // Speed: slower when pausing at windows/interesting spots
     const speedMult = wp.pause ? 0.7 : 1.0;
-    waypointProgress += (delta / wp.duration) * speedMult;
+    waypointProgress += (delta / wp.duration) * speedMult * GHOST_SPEED;
 
     if (waypointProgress >= 1) {
         waypointProgress = 0;
@@ -509,10 +471,8 @@ function setGhostOpacity(ghost, factor) {
             body.material.opacity = factor * 0.55;
         }
     }
-    const heart = ghost.userData.heart;
-    if (heart) heart.material.opacity = factor * 1.0;
-    const halo = ghost.userData.halo;
-    if (halo) halo.material.opacity = factor * 0.65;
+    const light = ghost.userData.light;
+    if (light) light.intensity = factor * 15.0;
 }
 
 // Lerp between two angles (handles wrapping)
@@ -536,6 +496,92 @@ export function isGhostNearby(maxDist = 8) {
     return interiorGhost.position.distanceTo(camera.position) < maxDist;
 }
 
+// ── Ghost Doorway Pass ──
+// Triggered during the foyer entry flythrough.
+// Overrides the ghost's normal path and walks it across
+// the living room doorway opening so the player catches
+// a fleeting glimpse from the foyer.
+
+let doorwayPassActive = false;
+
+export function triggerGhostDoorwayPass() {
+    if (!interiorGhost || doorwayPassActive) return;
+
+    doorwayPassActive = true;
+
+    // Make ghost visible immediately
+    interiorGhost.visible = true;
+
+    // Starting position: inside the living room, left of the doorway
+    // Doorway is at x=-5, z roughly -3 to -5 on the shared wall
+    const startX = -8;
+    const startZ = -3.5;
+    const endX = -3;   // crosses doorway and ends inside the foyer-side
+    const endZ = -3.5;
+    const ghostY = 0;  // ground floor
+
+    // Place ghost at start
+    interiorGhost.position.set(startX, ghostY, startZ);
+    facingAngle = Math.atan2(endX - startX, endZ - startZ); // face direction of travel
+    interiorGhost.rotation.y = facingAngle;
+
+    // Set opacity to a clear glimpse — not too bright, just enough to notice
+    setGhostOpacity(interiorGhost, 0.7);
+
+    const gsap = window.gsap;
+    const duration = 3;
+
+    // Single tween: position + opacity envelope + cloth animation
+    const opacityProxy = { t: 0 };
+
+    gsap.to(interiorGhost.position, {
+        x: endX,
+        z: endZ,
+        duration: duration,
+        ease: 'power1.inOut',
+        onUpdate: () => {
+            // Gentle floating bob during walk
+            interiorGhost.position.y = ghostY + Math.sin(Date.now() * 0.002) * 0.06;
+            // Animate sheet ripple
+            animateSheet(interiorGhost, Date.now() * 0.001);
+        },
+        onComplete: () => {
+            // Return ghost to its normal path position
+            doorwayPassActive = false;
+            const wp = interiorPath[currentWaypoint];
+            interiorGhost.position.set(wp.x, wp.y, wp.z);
+        },
+    });
+
+    // Separate opacity tween with fade-in / fade-out envelope
+    gsap.to(opacityProxy, {
+        t: 1,
+        duration: duration,
+        ease: 'none',
+        onUpdate: () => {
+            const progress = opacityProxy.t;
+            let opacity = 1;
+            if (progress < 0.15) {
+                opacity = progress / 0.15; // fade in
+            } else if (progress > 0.7) {
+                opacity = (1 - progress) / 0.3; // fade out
+            }
+            setGhostOpacity(interiorGhost, opacity * 0.7);
+        },
+    });
+}
+
+// ── Get Ghost Floor (for map) ──
+
+export function getGhostFloor() {
+    if (!interiorGhost || !interiorGhost.visible) return null;
+    const y = interiorGhost.position.y;
+    if (y < -1) return -1;       // basement
+    if (y < 3) return 0;         // ground
+    if (y < 7) return 1;         // upstairs
+    return 2;                     // attic
+}
+
 // ── Public API ──
 
 export function initGhost() {
@@ -544,11 +590,26 @@ export function initGhost() {
 }
 
 export function updateGhost(deltaTime) {
+    // Skip normal path update while doorway pass is active
     updateExteriorGhosts(deltaTime);
-    updateInteriorGhost(deltaTime);
+    if (!doorwayPassActive) {
+        updateInteriorGhost(deltaTime);
+    }
 }
 
 export function getGhostRoom() {
     if (!interiorGhost || !interiorGhost.visible) return null;
     return interiorPath[currentWaypoint].room;
+}
+
+// ── Camera Ghost Tracking ──
+// Returns ghost world position if ghost is in the same room as the player.
+// The camera gently orients toward the ghost — a subtle pull, not a hard lock.
+// Returns null if ghost is not in the player's current room.
+
+export function getGhostPositionInRoom(playerRoom) {
+    if (!interiorGhost || !interiorGhost.visible || !playerRoom) return null;
+    const ghostRoom = interiorPath[currentWaypoint].room;
+    if (ghostRoom !== playerRoom) return null;
+    return interiorGhost.position.clone();
 }

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content, viewport-fit=cover">
     <title>Crumbly House</title>
     <link rel="stylesheet" href="css/style.css">
     <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.7/dist/gsap.min.js"></script>
@@ -32,16 +32,16 @@
     <div id="game-container">
         <canvas id="game-canvas"></canvas>
 
-        <!-- Back button -->
-        <button id="back-btn" aria-label="Go home">&#x2302;</button>
-
         <!-- Room name display -->
         <div id="room-name" class="ui-text"></div>
 
-        <!-- Room navigation menu -->
-        <div id="room-menu">
-            <div id="room-menu-current"></div>
-            <div id="room-menu-list"></div>
+        <!-- Vellum parchment title — tapping unfolds into the map -->
+        <div id="vellum-title">
+            <div id="vellum-paper">
+                <div class="vellum-fold"></div>
+                <div class="vellum-fold"></div>
+                <div id="vellum-room-name"></div>
+            </div>
         </div>
 
         <!-- Description text -->
@@ -71,6 +71,21 @@
     <div id="photo-modal" class="modal hidden">
         <img id="photo-modal-image" alt="Photograph" />
         <button id="photo-modal-close" class="modal-close" style="position:absolute; bottom: 40px;">Close</button>
+    </div>
+
+    <!-- Marauder's Map overlay -->
+    <div id="map-overlay" class="hidden">
+        <div id="map-container">
+            <div id="map-header">Crumbly House</div>
+            <div id="floor-selector">
+                <button class="floor-btn" data-floor="2">Attic</button>
+                <button class="floor-btn" data-floor="1">Second Floor</button>
+                <button class="floor-btn active" data-floor="0">Ground Floor</button>
+                <button class="floor-btn" data-floor="-1">Basement</button>
+            </div>
+            <canvas id="map-canvas"></canvas>
+            <div id="map-go-outside">Go Outside</div>
+        </div>
     </div>
 
     <script type="module" src="js/main.js"></script>

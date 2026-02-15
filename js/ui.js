@@ -1,8 +1,6 @@
 // ── UI Module ──
 // DOM manipulation for room names, descriptions, inventory, modals
 
-import { getGhostRoom } from './ghost.js';
-
 const roomNameEl = document.getElementById('room-name');
 const descriptionEl = document.getElementById('description');
 const hintEl = document.getElementById('hint');
@@ -23,14 +21,13 @@ let descriptionTimer = null;
 let hintTimer = null;
 
 // ── Room Name Display ──
-// The room title IS the menu — update the menu's current title
+// Updates the vellum parchment title with the current room name
 
 export function showRoomName(name) {
     if (roomNameTimer) clearTimeout(roomNameTimer);
 
-    // Update the centered menu title
-    if (roomMenuCurrent) {
-        roomMenuCurrent.textContent = name;
+    if (vellumRoomName) {
+        vellumRoomName.textContent = name;
     }
 }
 
@@ -132,45 +129,15 @@ export function updateInventoryDisplay(inventory, selectedItem) {
     }
 }
 
-// ── Room Navigation Menu ──
+// ── Vellum Parchment Title ──
 
-const roomMenu = document.getElementById('room-menu');
-const roomMenuCurrent = document.getElementById('room-menu-current');
-const roomMenuList = document.getElementById('room-menu-list');
-let menuExpanded = false;
+const vellumTitle = document.getElementById('vellum-title');
+const vellumPaper = document.getElementById('vellum-paper');
+const vellumRoomName = document.getElementById('vellum-room-name');
 let onRoomSelectCallback = null;
 let onGoOutsideCallback = null;
 
-// Room ID → entry node ID mapping
-const roomEntryNodes = {
-    'grand-foyer': 'foyer-entry',
-    'living-room': 'living-room-entry',
-    'dining-room': 'dining-entry',
-    'hallway': 'hallway-entry',
-    'kitchen': 'kitchen-entry',
-    'study': 'study-entry',
-    'pantry': 'pantry-entry',
-    'upstairs-hallway': 'upstairs-hallway-entry',
-    'master-bedroom': 'master-entry',
-    'childrens-room': 'childrens-entry',
-    'guest-room': 'guest-entry',
-    'sewing-room': 'sewing-entry',
-    'bathroom': 'bathroom-entry',
-    'attic': 'attic-entry',
-    'basement': 'basement-entry',
-    'root-cellar': 'root-cellar-entry',
-};
-
-// Room names for display — only important rooms with special items or key locations
-const roomNames = {
-    'grand-foyer': 'Grand Foyer',
-    'study': 'Study',
-    'master-bedroom': 'Master Bedroom',
-    'attic': 'Attic',
-    'basement': 'Basement',
-};
-
-// Full room names for showRoomName (all rooms can show their name when visited)
+// Full room names for display
 const allRoomNames = {
     'grand-foyer': 'Grand Foyer',
     'living-room': 'Living Room',
@@ -186,10 +153,12 @@ const allRoomNames = {
     'sewing-room': 'Sewing Room',
     'bathroom': 'Bathroom',
     'attic': 'Attic',
+    'attic-nook': 'Attic Nook',
     'basement': 'Basement',
     'root-cellar': 'Root Cellar',
 };
 
+// Callbacks — kept for API compatibility (navigation.js registers these)
 export function registerRoomSelectCallback(callback) {
     onRoomSelectCallback = callback;
 }
@@ -198,102 +167,47 @@ export function registerGoOutsideCallback(callback) {
     onGoOutsideCallback = callback;
 }
 
+// Show/hide the vellum parchment (replaces showRoomMenu/hideRoomMenu)
 export function showRoomMenu() {
-    if (roomMenu) roomMenu.classList.add('visible');
+    if (vellumTitle) vellumTitle.classList.add('visible');
 }
 
 export function hideRoomMenu() {
-    if (roomMenu) {
-        roomMenu.classList.remove('visible');
-        roomMenu.classList.remove('expanded');
-        menuExpanded = false;
-    }
+    if (vellumTitle) vellumTitle.classList.remove('visible');
 }
 
+// Update the vellum title text (replaces updateRoomMenuTitle + refreshRoomMenu)
 export function updateRoomMenuTitle(roomId) {
-    if (!roomMenuCurrent) return;
+    if (!vellumRoomName) return;
     if (!roomId) {
-        roomMenuCurrent.textContent = 'Crumbly House';
+        vellumRoomName.textContent = 'Crumbly House';
         return;
     }
-    const name = allRoomNames[roomId] || roomNames[roomId] || roomId;
-    roomMenuCurrent.textContent = name;
+    const name = allRoomNames[roomId] || roomId;
+    vellumRoomName.textContent = name;
 }
-
-function toggleRoomMenu() {
-    menuExpanded = !menuExpanded;
-    if (menuExpanded) {
-        roomMenu.classList.add('expanded');
-    } else {
-        roomMenu.classList.remove('expanded');
-    }
-}
-
-function buildRoomMenuItems(currentRoomId) {
-    if (!roomMenuList) return;
-    roomMenuList.innerHTML = '';
-
-    const ghostRoom = getGhostRoom();
-
-    for (const [roomId, name] of Object.entries(roomNames)) {
-        if (roomId === 'attic-nook') continue;
-        const item = document.createElement('div');
-        item.className = 'room-menu-item';
-        if (roomId === currentRoomId) item.classList.add('active');
-
-        // Ghost indicator
-        const ghostHere = (ghostRoom === roomId);
-        item.textContent = ghostHere ? `${name}  ~` : name;
-        if (ghostHere) item.classList.add('ghost-here');
-
-        item.addEventListener('click', (e) => {
-            e.stopPropagation();
-            roomMenu.classList.remove('expanded');
-            menuExpanded = false;
-            if (roomId !== currentRoomId && onRoomSelectCallback) {
-                const nodeId = roomEntryNodes[roomId];
-                if (nodeId) onRoomSelectCallback(nodeId);
-            }
-        });
-        roomMenuList.appendChild(item);
-    }
-
-    // "Go Outside" option at the bottom
-    const outsideItem = document.createElement('div');
-    outsideItem.className = 'room-menu-item room-menu-outside';
-    outsideItem.textContent = 'Go Outside';
-    outsideItem.addEventListener('click', (e) => {
-        e.stopPropagation();
-        roomMenu.classList.remove('expanded');
-        menuExpanded = false;
-        if (onGoOutsideCallback) onGoOutsideCallback();
-    });
-    roomMenuList.appendChild(outsideItem);
-}
-
-// Initialize menu
-if (roomMenuCurrent) {
-    roomMenuCurrent.addEventListener('click', (e) => {
-        e.stopPropagation();
-        toggleRoomMenu();
-    });
-}
-
-// Close menu when clicking elsewhere
-document.addEventListener('click', () => {
-    if (menuExpanded) {
-        roomMenu?.classList.remove('expanded');
-        menuExpanded = false;
-    }
-});
-
-// Prevent menu clicks from propagating to the game
-roomMenu?.addEventListener('click', (e) => e.stopPropagation());
 
 export function refreshRoomMenu(currentRoomId) {
     updateRoomMenuTitle(currentRoomId);
-    buildRoomMenuItems(currentRoomId);
 }
+
+// Tap the vellum paper → opens the map
+// Uses late-binding to avoid circular dependency (ui.js ↔ map.js)
+let _openMap = null;
+
+export function registerMapOpener(fn) {
+    _openMap = fn;
+}
+
+if (vellumPaper) {
+    vellumPaper.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (_openMap) _openMap();
+    });
+}
+
+// Prevent vellum clicks from propagating to the game canvas
+vellumTitle?.addEventListener('click', (e) => e.stopPropagation());
 
 // ── Event Listeners ──
 

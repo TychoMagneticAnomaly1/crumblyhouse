@@ -155,6 +155,16 @@ function buildLivingRoom() {
 // ── Grand Foyer ──
 // bounds: x:-5 to +5, z:0 to -7  (centre: 0, -3.5, ceilingY=4.5)
 
+// ── Gold Frame Material ──
+// Warm gold leaf finish for ornate picture frames.
+
+const goldLeaf = new THREE.MeshStandardMaterial({
+    color: 0xc8a84e,
+    roughness: 0.3,
+    metalness: 0.8,
+    side: THREE.DoubleSide,
+});
+
 function buildGrandFoyer() {
     const g = new THREE.Group();
     g.name = 'furniture-grand-foyer';
@@ -190,6 +200,76 @@ function buildGrandFoyer() {
 
     // Rug — flat box on floor
     addAt(g, box(3.5, 0.02, 2.5, rugMat), 0, fy + 0.01, -4);
+
+    // ── Hero Painting — grand gold frame on the back wall between staircases ──
+    // This is the focal point visible from the foyer entry.
+    // Positioned high on the back wall (z = -7.85), facing the entrance (+z).
+
+    const heroFrame = new THREE.Group();
+    heroFrame.name = 'foyer-hero-painting';
+    heroFrame.userData.type = 'photo';
+    heroFrame.userData.frameId = 'foyer-hero';
+
+    const heroW = 2.5;   // painting width
+    const heroH = 3.0;   // painting height
+    const heroFrameW = 0.18; // frame border width
+    const heroFrameD = 0.12; // frame depth
+
+    // Dark canvas surface (placeholder — will hold user photo or default)
+    const canvasMat = new THREE.MeshStandardMaterial({
+        color: 0x0c0c12,
+        roughness: 1.0,
+        metalness: 0.0,
+        side: THREE.DoubleSide,
+    });
+    const canvas = new THREE.Mesh(new THREE.PlaneGeometry(heroW, heroH), canvasMat);
+    canvas.position.set(0, 0, 0.03);
+    canvas.name = 'foyer-hero-canvas';
+    heroFrame.add(canvas);
+
+    // Gold ornate frame — four border pieces
+    const fw = heroW + heroFrameW * 2;
+    const fh = heroH + heroFrameW * 2;
+
+    // Bottom rail
+    addAt(heroFrame, box(fw, heroFrameW, heroFrameD, goldLeaf), 0, -(heroH / 2 + heroFrameW / 2), 0);
+    // Top rail
+    addAt(heroFrame, box(fw, heroFrameW, heroFrameD, goldLeaf), 0, (heroH / 2 + heroFrameW / 2), 0);
+    // Left stile
+    addAt(heroFrame, box(heroFrameW, fh, heroFrameD, goldLeaf), -(heroW / 2 + heroFrameW / 2), 0, 0);
+    // Right stile
+    addAt(heroFrame, box(heroFrameW, fh, heroFrameD, goldLeaf), (heroW / 2 + heroFrameW / 2), 0, 0);
+
+    // Corner ornaments — small gold cubes at each corner
+    const cornerSize = 0.22;
+    const cx = heroW / 2 + heroFrameW / 2;
+    const cy = heroH / 2 + heroFrameW / 2;
+    addAt(heroFrame, box(cornerSize, cornerSize, heroFrameD + 0.02, goldLeaf), -cx, -cy, 0);
+    addAt(heroFrame, box(cornerSize, cornerSize, heroFrameD + 0.02, goldLeaf),  cx, -cy, 0);
+    addAt(heroFrame, box(cornerSize, cornerSize, heroFrameD + 0.02, goldLeaf), -cx,  cy, 0);
+    addAt(heroFrame, box(cornerSize, cornerSize, heroFrameD + 0.02, goldLeaf),  cx,  cy, 0);
+
+    // Inner lip — thin gold bevel around the canvas
+    const lipW = 0.06;
+    addAt(heroFrame, box(heroW + lipW, lipW, 0.04, goldLeaf), 0, -(heroH / 2), 0.04);
+    addAt(heroFrame, box(heroW + lipW, lipW, 0.04, goldLeaf), 0, (heroH / 2), 0.04);
+    addAt(heroFrame, box(lipW, heroH, 0.04, goldLeaf), -(heroW / 2), 0, 0.04);
+    addAt(heroFrame, box(lipW, heroH, 0.04, goldLeaf), (heroW / 2), 0, 0.04);
+
+    // Backing board
+    addAt(heroFrame, box(fw, fh, 0.02, matteDark), 0, 0, -0.04);
+
+    // Subtle warm glow behind the painting — as if lit by a picture light
+    const paintingLight = new THREE.PointLight(0xffd080, 3.0, 8, 2.0);
+    paintingLight.position.set(0, heroH / 2 + 0.5, 0.5);
+    heroFrame.add(paintingLight);
+
+    // Position on back wall, centered between staircases
+    heroFrame.position.set(0, fy + 3.5, -7.85);
+    // Facing +z (toward the entrance)
+    // No rotation needed — PlaneGeometry faces +z by default
+
+    g.add(heroFrame);
 
     furnitureGroup.add(g);
 }

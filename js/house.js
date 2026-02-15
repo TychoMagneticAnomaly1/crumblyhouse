@@ -43,7 +43,7 @@ function plane(w, h, mat) {
 // floorY: floor level where the doorway starts.
 // Only one entry per shared wall — avoids double geometry.
 
-const doorwayOpenings = [
+export const doorwayOpenings = [
     // ── Ground Floor ──
     // Foyer <-> Living Room (shared wall at x=-5, z: 0 to -8)
     { wallType: 'x', wallPos: -5, openingCenter: -3.5, openingWidth: 1.4, openingHeight: 2.4, floorY: 0, wallZStart: 0, wallZEnd: -8, wallHeight: 3.5 },

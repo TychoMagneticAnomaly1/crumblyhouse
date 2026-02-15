@@ -14,17 +14,41 @@ const gsap = window.gsap;
 const raycaster = new THREE.Raycaster();
 const mouse = new THREE.Vector2();
 
-// ── Navigation history (for back button) ──
-
-const navHistory = [];
-
-// ── Look-around state (arrow keys) ──
+// ── Look-around state ──
 // Outside: rotates the exteriorGroup model so you can view from any angle
-// Inside: full 360° look around from the current camera position
+// Inside: absolute yaw/pitch free-look via Euler angles (FPV)
 
-const lookOffset = { x: 0, y: 0 };
+const lookOffset = { x: 0, y: 0 }; // x = yaw (absolute), y = pitch (absolute)
 const lookSpeed = 0.03;
 const keysDown = new Set();
+
+const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
+
+// Apply free-look from absolute yaw/pitch — sets camera quaternion directly
+function applyFreeLook() {
+    _euler.set(lookOffset.y, lookOffset.x, 0, 'YXZ');
+    camera.quaternion.setFromEuler(_euler);
+}
+
+// ── Yaw/Pitch getters/setters — used by ghost camera pull in main.js ──
+
+export function getCameraYawPitch() {
+    return { yaw: lookOffset.x, pitch: lookOffset.y };
+}
+
+export function setCameraYawPitch(yaw, pitch) {
+    lookOffset.x = yaw;
+    lookOffset.y = Math.min(Math.max(pitch, -Math.PI / 2.5), Math.PI / 2.5);
+    applyFreeLook();
+}
+
+// Sync lookOffset from the current camera direction — call after flythrough completes
+export function syncLookFromCamera() {
+    const dir = new THREE.Vector3();
+    camera.getWorldDirection(dir);
+    lookOffset.x = Math.atan2(-dir.x, -dir.z);
+    lookOffset.y = Math.asin(Math.max(-1, Math.min(1, dir.y)));
+}
 
 // ── Inertia state — velocity decays after releasing drag ──
 const velocity = { x: 0, y: 0 };
@@ -100,13 +124,11 @@ export function createHotspots() {
 }
 
 export function updateVisibleHotspots() {
-    const currentNode = cameraNodes[gameState.currentNode];
-    if (!currentNode) return;
-
-    const visibleIds = new Set(currentNode.connections || []);
-
+    // Distance-based visibility — show all nearby hotspots for FPV navigation
     for (const [nodeId, { hitbox }] of hotspots) {
-        hitbox.visible = visibleIds.has(nodeId);
+        const dist = hitbox.position.distanceTo(camera.position);
+        const yDiff = Math.abs(hitbox.position.y - camera.position.y);
+        hitbox.visible = dist < 10 && yDiff < 3;
     }
 }
 
@@ -138,7 +160,7 @@ function openDoor() {
 
 // ── Camera Transition ──
 
-export function transitionToNode(nodeId, isBack = false) {
+export function transitionToNode(nodeId) {
     const target = cameraNodes[nodeId];
     if (!target) return;
     if (gameState.isTransitioning) return;
@@ -161,17 +183,8 @@ export function transitionToNode(nodeId, isBack = false) {
         }
     }
 
-    // Push current node to history (unless going back)
-    if (!isBack && gameState.currentNode) {
-        navHistory.push(gameState.currentNode);
-    }
-
     gameState.isTransitioning = true;
     gameState.inputEnabled = false;
-
-    // Reset look offset
-    lookOffset.x = 0;
-    lookOffset.y = 0;
 
     const pos = target.position;
     const look = target.lookAt;
@@ -229,7 +242,12 @@ export function transitionToNode(nodeId, isBack = false) {
 
             updateVisibleHotspots();
             updateGroupVisibility(!!target.room);
-            updateBackButton();
+
+            // Sync yaw/pitch from the final camera direction
+            const _dir = new THREE.Vector3();
+            camera.getWorldDirection(_dir);
+            lookOffset.x = Math.atan2(-_dir.x, -_dir.z);
+            lookOffset.y = Math.asin(Math.max(-1, Math.min(1, _dir.y)));
 
             // Update room menu — only visible when inside
             if (target.room) {
@@ -243,37 +261,10 @@ export function transitionToNode(nodeId, isBack = false) {
     });
 }
 
-// ── Go Back ──
-
-export function goBack() {
-    if (gameState.isTransitioning) return;
-
-    // If we're at the end of a flythrough, back button triggers reverse
-    if (canReverseFlythrough()) {
-        startReverseFlythrough();
-        const btn = document.getElementById('back-btn');
-        if (btn) btn.classList.remove('visible');
-        return;
-    }
-
-    if (navHistory.length === 0) return;
-
-    const prevNodeId = navHistory.pop();
-    transitionToNode(prevNodeId, true);
-}
-
-export function updateBackButton() {
-    const btn = document.getElementById('back-btn');
-    if (!btn) return;
-    if (navHistory.length > 0 || canReverseFlythrough()) {
-        btn.classList.add('visible');
-    } else {
-        btn.classList.remove('visible');
-    }
-}
-
 // ── Click / Tap Handler ──
 // Processes a tap (non-drag) at the given screen coordinates.
+// Outside: starts flythrough into house.
+// Inside: raycasts for interactables, hotspot nodes, or world geometry to navigate toward.
 
 function handleTap(clientX, clientY) {
     if (!gameState.inputEnabled) return;
@@ -292,18 +283,7 @@ function handleTap(clientX, clientY) {
 
     raycaster.setFromCamera(mouse, camera);
 
-    // Check hotspots first
-    const hotspotHits = raycaster.intersectObjects(hotspotGroup.children, true);
-    if (hotspotHits.length > 0) {
-        const hit = hotspotHits[0].object;
-        const nodeId = hit.userData.nodeId || hit.parent?.userData?.nodeId;
-        if (nodeId) {
-            transitionToNode(nodeId);
-            return;
-        }
-    }
-
-    // Check interactable objects
+    // 1. Check interactable objects first (photo frames, special items)
     const interactableHits = raycaster.intersectObjects(interactableGroup.children, true);
     if (interactableHits.length > 0) {
         const hit = interactableHits[0].object;
@@ -311,44 +291,79 @@ function handleTap(clientX, clientY) {
         return;
     }
 
-    // Check front door
+    // 2. Check front door
     const doorPivot = exteriorGroup.getObjectByName('frontDoor');
     if (doorPivot) {
         const doorHits = raycaster.intersectObjects(doorPivot.children, true);
         if (doorHits.length > 0) {
             handleInteractableClick(doorHits[0].object);
+            return;
         }
+    }
+
+    // 3. Click-to-navigate: raycast against hotspot hitboxes (camera nodes)
+    const hotspotHits = raycaster.intersectObjects(hotspotGroup.children, true);
+    if (hotspotHits.length > 0) {
+        const nodeId = hotspotHits[0].object.userData.nodeId;
+        if (nodeId && nodeId !== gameState.currentNode) {
+            transitionToNode(nodeId);
+            return;
+        }
+    }
+
+    // 4. Click on world geometry — find nearest camera node to the hit point
+    if (gameState.currentRoom) {
+        const worldHits = raycaster.intersectObjects(
+            [...houseGroup.children, ...furnitureGroup.children], true
+        );
+        if (worldHits.length > 0) {
+            const hitPoint = worldHits[0].point;
+            navigateToNearestNode(hitPoint);
+        }
+    }
+}
+
+// ── Navigate to nearest camera node from a clicked world point ──
+
+function navigateToNearestNode(hitPoint) {
+    let nearestNodeId = null;
+    let nearestDist = Infinity;
+
+    for (const [nodeId, node] of Object.entries(cameraNodes)) {
+        if (!node.room) continue; // Skip exterior nodes
+
+        const dist = new THREE.Vector3(
+            node.position.x, node.position.y, node.position.z
+        ).distanceTo(hitPoint);
+
+        if (dist < nearestDist) {
+            nearestDist = dist;
+            nearestNodeId = nodeId;
+        }
+    }
+
+    // Only navigate if reasonably close (within 6 units)
+    if (nearestNodeId && nearestDist < 6 && nearestNodeId !== gameState.currentNode) {
+        transitionToNode(nearestNodeId);
     }
 }
 
 // ── Apply drag/inertia delta to the view ──
 
-function applyDragDelta(dxRot, dyRot, node) {
-    const isOutside = !node.room;
-
+function applyDragDelta(dxRot, dyRot, isOutside) {
     if (isOutside) {
+        const node = cameraNodes[gameState.currentNode];
+        if (!node) return;
         exteriorGroup.rotation.y += dxRot;
         lookOffset.y = Math.min(Math.max(lookOffset.y + dyRot, -Math.PI / 6), Math.PI / 3);
         const baseLook = new THREE.Vector3(node.lookAt.x, node.lookAt.y, node.lookAt.z);
         baseLook.y += lookOffset.y * 5;
         camera.lookAt(baseLook);
     } else {
+        // FPV free-look: absolute yaw/pitch via Euler angles
         lookOffset.x += dxRot;
         lookOffset.y = Math.min(Math.max(lookOffset.y + dyRot, -Math.PI / 2.5), Math.PI / 2.5);
-
-        const baseLook = new THREE.Vector3(node.lookAt.x, node.lookAt.y, node.lookAt.z);
-        const dir = baseLook.clone().sub(camera.position).normalize();
-        const dist = camera.position.distanceTo(baseLook);
-        const cosY = Math.cos(lookOffset.x);
-        const sinY = Math.sin(lookOffset.x);
-        const rotX = dir.x * cosY - dir.z * sinY;
-        const rotZ = dir.x * sinY + dir.z * cosY;
-        const lookTarget = new THREE.Vector3(
-            camera.position.x + rotX * dist,
-            camera.position.y + Math.sin(lookOffset.y) * dist,
-            camera.position.z + rotZ * dist
-        );
-        camera.lookAt(lookTarget);
+        applyFreeLook();
     }
 }
 
@@ -401,7 +416,7 @@ function onPointerMove(event) {
     velocity.x = dx * sensitivity;
     velocity.y = -dy * sensitivity;
 
-    applyDragDelta(velocity.x, velocity.y, node);
+    applyDragDelta(velocity.x, velocity.y, !node.room);
 }
 
 // ── Pointer Up — if it was a tap (not drag), fire click logic ──
@@ -476,18 +491,7 @@ function onKeyDown(event) {
         event.preventDefault();
     }
 
-    // Back navigation — Escape or Backspace
-    if (event.key === 'Escape' || event.key === 'Backspace') {
-        const textModal = document.getElementById('text-modal');
-        const photoModal = document.getElementById('photo-modal');
-        const textOpen = textModal && !textModal.classList.contains('hidden');
-        const photoOpen = photoModal && !photoModal.classList.contains('hidden');
-
-        if (!textOpen && !photoOpen) {
-            event.preventDefault();
-            goBack();
-        }
-    }
+    // Escape closes modals (handled by ui.js)
 }
 
 function onKeyUp(event) {
@@ -496,27 +500,26 @@ function onKeyUp(event) {
 
 // ── Arrow Key Look-Around (called each frame from main loop) ──
 // Outside: left/right rotates the exteriorGroup model around Y
-// Inside: full 360° orbit of the look-at point from camera position
+// Inside: absolute yaw/pitch free-look (FPV style)
 
 export function updateLookAround() {
     if (!gameState.inputEnabled) return;
     if (gameState.isTransitioning) return;
 
     const node = cameraNodes[gameState.currentNode];
-    if (!node) return;
+    const isOutside = node ? !node.room : true;
 
     // ── Inertia — apply decaying velocity after drag release ──
     if (!touch.active && (Math.abs(velocity.x) > MIN_VELOCITY || Math.abs(velocity.y) > MIN_VELOCITY)) {
-        applyDragDelta(velocity.x, velocity.y, node);
+        applyDragDelta(velocity.x, velocity.y, isOutside);
         velocity.x *= FRICTION;
         velocity.y *= FRICTION;
         if (Math.abs(velocity.x) < MIN_VELOCITY) velocity.x = 0;
         if (Math.abs(velocity.y) < MIN_VELOCITY) velocity.y = 0;
     }
 
-    const isOutside = !node.room;
-
     if (isOutside) {
+        if (!node) return;
         // ── Outside: rotate the model ──
         if (keysDown.has('ArrowLeft')) {
             exteriorGroup.rotation.y += lookSpeed;
@@ -538,41 +541,27 @@ export function updateLookAround() {
             camera.lookAt(baseLook);
         }
     } else {
-        // ── Inside: full 360° look around ──
+        // ── Inside: FPV free-look with arrow keys ──
+        let changed = false;
         if (keysDown.has('ArrowLeft')) {
             lookOffset.x += lookSpeed;
+            changed = true;
         }
         if (keysDown.has('ArrowRight')) {
             lookOffset.x -= lookSpeed;
+            changed = true;
         }
         if (keysDown.has('ArrowUp')) {
             lookOffset.y = Math.min(lookOffset.y + lookSpeed, Math.PI / 2.5);
+            changed = true;
         }
         if (keysDown.has('ArrowDown')) {
             lookOffset.y = Math.max(lookOffset.y - lookSpeed, -Math.PI / 2.5);
+            changed = true;
         }
 
-        if (keysDown.has('ArrowLeft') || keysDown.has('ArrowRight') ||
-            keysDown.has('ArrowUp') || keysDown.has('ArrowDown')) {
-            // Calculate look direction from offsets (spherical coords)
-            const baseLook = new THREE.Vector3(node.lookAt.x, node.lookAt.y, node.lookAt.z);
-            const dir = baseLook.clone().sub(camera.position).normalize();
-            const dist = camera.position.distanceTo(baseLook);
-
-            // Apply yaw (horizontal) rotation
-            const cosY = Math.cos(lookOffset.x);
-            const sinY = Math.sin(lookOffset.x);
-            const rotX = dir.x * cosY - dir.z * sinY;
-            const rotZ = dir.x * sinY + dir.z * cosY;
-
-            // Apply pitch (vertical) offset
-            const lookTarget = new THREE.Vector3(
-                camera.position.x + rotX * dist,
-                camera.position.y + Math.sin(lookOffset.y) * dist,
-                camera.position.z + rotZ * dist
-            );
-
-            camera.lookAt(lookTarget);
+        if (changed) {
+            applyFreeLook();
         }
     }
 }
@@ -619,23 +608,12 @@ export function initNavigation() {
         lastTap = now;
     }, { passive: false });
 
-    // Back button
-    const backBtn = document.getElementById('back-btn');
-    if (backBtn) {
-        backBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            goBack();
-        });
-    }
-
     // Outside — no description or room menu, just the fancy title overlay
-
-    updateBackButton();
     updateGroupVisibility(false); // Start outside — hide interior
 
     // Start outside — room menu hidden until we enter the house
     refreshRoomMenu(null);
     hideRoomMenu();
 
-    console.log('Navigation initialized — pencil-sketch hotspots, touch support, click detection');
+    console.log('Navigation initialized — FPV click-to-navigate, free-look, touch support');
 }
