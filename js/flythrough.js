@@ -269,11 +269,11 @@ export function startFlythrough() {
         }, 0);
     }
 
-    // Phase 1 (0–4s): Swoop from orbit down to eye level, aimed at ghost path
-    // Camera descends to ground level at z≈12 (where ghosts start)
+    // Phase 1 (0–4s): Swoop from orbit down to eye level, aimed at front path
+    // Camera descends to ground level at z≈22 (approach the mansion)
     tl.to(proxy, {
-        px: 0, py: GROUND_EYE, pz: 14,
-        lx: 0, ly: 2, lz: 0,
+        px: 0, py: GROUND_EYE, pz: 22,
+        lx: 0, ly: 2, lz: 10,
         duration: 4,
         ease: 'power2.inOut',
         onUpdate: () => {
@@ -283,9 +283,10 @@ export function startFlythrough() {
     }, 0);
 
     // Phase 2 (4–8s): Walk forward along ghost path toward the porch
+    // Front doors at z≈11.6 — approach to z≈13 (porch)
     tl.to(proxy, {
-        px: 0, py: GROUND_EYE, pz: 6,
-        lx: 0, ly: 2, lz: -1,
+        px: 0, py: GROUND_EYE, pz: 13,
+        lx: 0, ly: 2, lz: 8,
         duration: 4,
         ease: 'power1.inOut',
         onUpdate: () => {
@@ -298,10 +299,10 @@ export function startFlythrough() {
         },
     });
 
-    // Phase 3 (8–11s): Through the front door into the foyer — stop near entrance
+    // Phase 3 (8–11s): Through the front door into the foyer — stop at z≈10
     tl.to(proxy, {
-        px: 0, py: GROUND_EYE, pz: 4,
-        lx: 0, ly: 2.5, lz: -4,
+        px: 0, py: GROUND_EYE, pz: 10,
+        lx: 0, ly: 2.5, lz: 3,
         duration: 3,
         ease: 'power1.inOut',
         onUpdate: () => {
@@ -319,7 +320,7 @@ export function startFlythrough() {
 
     // Phase 4 (11–13s): Brief look around — left then right
     tl.to(proxy, {
-        lx: -5, ly: 2, lz: 0,
+        lx: -5, ly: 2, lz: 7,
         duration: 1,
         ease: 'power2.inOut',
         onUpdate: () => {
@@ -334,7 +335,7 @@ export function startFlythrough() {
     });
 
     tl.to(proxy, {
-        lx: 5, ly: 2, lz: 0,
+        lx: 5, ly: 2, lz: 7,
         duration: 1.5,
         ease: 'power2.inOut',
         onUpdate: () => {
@@ -344,7 +345,7 @@ export function startFlythrough() {
 
     // Phase 5 (13–14s): Settle forward — look into the room
     tl.to(proxy, {
-        lx: 0, ly: 2, lz: -6,
+        lx: 0, ly: 2, lz: 3,
         duration: 1,
         ease: 'power2.inOut',
         onUpdate: () => {

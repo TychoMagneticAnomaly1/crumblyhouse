@@ -370,14 +370,12 @@ function handleTap(clientX, clientY) {
 // Room → stair transition mapping
 // For each room near stairs, defines what happens when the player taps "up" or "down"
 const roomStairTargets = {
-    // Ground floor — tapping up on grand staircase goes to upstairs landing
+    // Ground floor rooms near the stairwell — tapping up goes to upstairs
+    'stairwell': { upTarget: 'upstairs-landing', downTarget: null },
+    'kitchen': { upTarget: 'upstairs-landing', downTarget: null },
     'grand-foyer': { upTarget: 'upstairs-landing', downTarget: null },
-    // Upstairs — tapping down goes to foyer, tapping up (attic stairs) goes to attic
-    'upstairs-hallway': { upTarget: 'attic-entry', downTarget: 'foyer-entry' },
-    // Hallway — tapping down goes to basement
-    'hallway': { upTarget: null, downTarget: 'basement-entry' },
-    // Basement — tapping up goes to hallway
-    'basement': { upTarget: 'hallway-end', downTarget: null },
+    // Upstairs — tapping down goes to stairwell, tapping up goes to attic
+    'upstairs-hallway': { upTarget: 'attic-entry', downTarget: 'stairwell-entry' },
     // Attic — tapping down goes to upstairs
     'attic': { upTarget: null, downTarget: 'upstairs-landing' },
 };

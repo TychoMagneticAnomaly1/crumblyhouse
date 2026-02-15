@@ -31,26 +31,22 @@ const _newPos = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
 
 // ── Staircase definitions ──
-// Derived from house.js buildGrandStaircase, buildBasementStairs, buildAtticStairs
+// Single staircase at x≈14, z≈-2.5 connecting all floors.
+// Ground (y=0) → Second floor (y=4.1) → Attic (y=8.1).
+// No basement in the GLTF model.
 
 const staircases = [
     {
-        name: 'grand',
-        xMin: -1.5, xMax: 1.5,       // stepWidth=2.5 centered at x=0, with margin
-        zBottom: -2, zTop: -7,         // startZ=-2 (bottom), endZ=-7 (top)
-        yBottom: 0, yTop: 4.5,
+        name: 'ground-to-upper',
+        xMin: 12, xMax: 16,           // staircase at x≈14, generous bounds
+        zBottom: 0, zTop: -5,          // descends in -z from landing
+        yBottom: 0, yTop: 4.1,
     },
     {
-        name: 'basement',
-        xMin: -0.8, xMax: 0.8,        // stepWidth=1.2 centered at x=0
-        zBottom: -14, zTop: -19.6,     // startZ=-14 (top of descent), endZ=-14 - 14*0.4
-        yBottom: 0, yTop: -3.5,        // yBottom is TOP of stairs (ground), yTop is bottom
-    },
-    {
-        name: 'attic',
-        xMin: -0.7, xMax: 0.7,        // stepWidth=1.0 centered at x=0
-        zBottom: -13, zTop: -8.8,      // startZ=-13 (bottom), goes +z toward -8.8 (top)
-        yBottom: 4.5, yTop: 8.0,
+        name: 'upper-to-attic',
+        xMin: 10, xMax: 16,           // attic stairs also near x≈14
+        zBottom: -5, zTop: -2,         // continues upward
+        yBottom: 4.1, yTop: 8.1,
     },
 ];
 
@@ -59,34 +55,24 @@ const staircases = [
 // When the player walks into a trigger zone, fire transitionToNode() to the landing.
 
 const stairTriggers = [
-    // Bottom of grand staircase → go upstairs
+    // Ground floor near stairwell → go upstairs
     {
-        zone: { xMin: -1.5, xMax: 1.5, zMin: -4.5, zMax: -2, yMin: -0.5, yMax: 1.5 },
+        zone: { xMin: 12, xMax: 16, zMin: -4, zMax: 1, yMin: -0.5, yMax: 2.5 },
         targetNode: 'upstairs-landing',
     },
-    // Top of grand staircase → go downstairs to foyer
+    // Second floor near stairwell → go downstairs to ground
     {
-        zone: { xMin: -1.5, xMax: 1.5, zMin: -7, zMax: -5.5, yMin: 3.5, yMax: 5.5 },
-        targetNode: 'foyer-stairs',
+        zone: { xMin: 12, xMax: 16, zMin: -4, zMax: 1, yMin: 3.5, yMax: 6.0 },
+        targetNode: 'stairwell-entry',
     },
-    // Top of basement stairs (ground floor) → go down to basement
+    // Second floor near attic stairs → go up to attic
     {
-        zone: { xMin: -0.8, xMax: 0.8, zMin: -15.5, zMax: -13.5, yMin: -0.5, yMax: 1.5 },
-        targetNode: 'basement-entry',
-    },
-    // Bottom of basement stairs → go up to hallway
-    {
-        zone: { xMin: -0.8, xMax: 0.8, zMin: -20, zMax: -18, yMin: -4.5, yMax: -2.5 },
-        targetNode: 'basement-stairs',
-    },
-    // Bottom of attic stairs (upstairs hallway) → go up to attic
-    {
-        zone: { xMin: -0.7, xMax: 0.7, zMin: -13.5, zMax: -12, yMin: 3.5, yMax: 5.5 },
+        zone: { xMin: 8, xMax: 14, zMin: -4, zMax: 0, yMin: 6.0, yMax: 8.5 },
         targetNode: 'attic-entry',
     },
-    // Top of attic stairs → go down to upstairs
+    // Attic near stairs → go down to second floor
     {
-        zone: { xMin: -0.7, xMax: 0.7, zMin: -9.5, zMax: -8.5, yMin: 7.0, yMax: 9.0 },
+        zone: { xMin: 8, xMax: 14, zMin: -4, zMax: 0, yMin: 8.5, yMax: 10.5 },
         targetNode: 'attic-stairs',
     },
 ];

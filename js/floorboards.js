@@ -45,7 +45,7 @@ export function generateFloorboards() {
     // Skip special rooms — mansion-ground is the GLTF catch-all,
     // but we still place boards in the named rooms since their bounds
     // overlay the 3D model's actual room geometry.
-    const skipRooms = ['mansion-ground', 'basement', 'root-cellar'];
+    const skipRooms = ['mansion-ground'];
 
     for (const [roomId, room] of Object.entries(rooms)) {
         if (skipRooms.includes(roomId)) continue;

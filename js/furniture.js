@@ -1030,67 +1030,71 @@ export function buildFurniture() {
 export function buildAllFrames() {
     const f = furnitureGroup;
 
-    // ── Ground Floor ──
+    // ── Ground Floor (floorY=0, wall height ~1.8-2.5) ──
+    // Model coordinates: front at z≈12, interior x:-13 to +14, z:-14 to +12
 
-    // Living Room (x:-14 to -5, z:0 to -8, fy=0)
-    // Already has 3 frames added in buildLivingRoom if procedural mode
+    // Grand Foyer (x:-5..5, z:2..12, fy=0)
+    f.add(createPictureFrame('foyer-hero', 'grand-foyer', 0, 2.5, 2.15, 0, 1.2, 1.6));
+    f.add(createPictureFrame('frame-foyer-1', 'grand-foyer', -4.85, 2.0, 7, Math.PI / 2, 0.5, 0.7));
+    f.add(createPictureFrame('frame-foyer-2', 'grand-foyer', 4.85, 2.0, 6, -Math.PI / 2, 0.5, 0.7));
 
-    // Dining Room (x:+5 to +14, z:0 to -8, fy=0)
-    f.add(createPictureFrame('frame-dining-1', 'dining-room', 13.85, 1.8, -3, -Math.PI / 2, 0.6, 0.8));
-    f.add(createPictureFrame('frame-dining-2', 'dining-room', 9.5, 2.0, -0.15, Math.PI, 0.5, 0.4));
-    f.add(createPictureFrame('frame-dining-3', 'dining-room', 7, 1.6, -7.85, 0, 0.7, 0.5));
+    // Living Room (x:-13..-5, z:0..10, fy=0)
+    f.add(createPictureFrame('frame-living-1', 'living-room', -12.85, 1.8, 5, Math.PI / 2, 0.6, 0.8));
+    f.add(createPictureFrame('frame-living-2', 'living-room', -9, 2.0, 0.15, 0, 0.5, 0.4));
+    f.add(createPictureFrame('frame-living-3', 'living-room', -7, 1.6, 9.85, Math.PI, 0.7, 0.5));
 
-    // Kitchen (x:-14 to -5, z:-8 to -15, fy=0)
-    f.add(createPictureFrame('frame-kitchen-1', 'kitchen', -13.85, 1.8, -11, Math.PI / 2, 0.5, 0.4));
-    f.add(createPictureFrame('frame-kitchen-2', 'kitchen', -9.5, 2.0, -14.85, 0, 0.6, 0.5));
+    // Drawing Room (x:5..10, z:0..10, fy=0)
+    f.add(createPictureFrame('frame-drawing-1', 'drawing-room', 9.85, 1.8, 5, -Math.PI / 2, 0.5, 0.7));
+    f.add(createPictureFrame('frame-drawing-2', 'drawing-room', 7, 2.0, 0.15, 0, 0.6, 0.5));
 
-    // Hallway (x:-5 to +5, z:-8 to -15, fy=0)
-    f.add(createPictureFrame('frame-hallway-1', 'hallway', -4.85, 1.8, -11, Math.PI / 2, 0.4, 0.5));
-    f.add(createPictureFrame('frame-hallway-2', 'hallway', 4.85, 1.8, -12, -Math.PI / 2, 0.4, 0.5));
+    // Kitchen (x:10..15, z:0..10, fy=0)
+    f.add(createPictureFrame('frame-kitchen-1', 'kitchen', 14.85, 1.8, 5, -Math.PI / 2, 0.5, 0.4));
+    f.add(createPictureFrame('frame-kitchen-2', 'kitchen', 12, 2.0, 9.85, Math.PI, 0.6, 0.5));
 
-    // Study (x:+5 to +14, z:-8 to -15, fy=0)
-    f.add(createPictureFrame('frame-study-1', 'study', 13.85, 1.8, -11, -Math.PI / 2, 0.5, 0.7));
-    f.add(createPictureFrame('frame-study-2', 'study', 9.5, 2.0, -14.85, 0, 0.6, 0.5));
-    f.add(createPictureFrame('frame-study-3', 'study', 7, 1.6, -8.15, Math.PI, 0.5, 0.4));
+    // Hallway (x:-5..5, z:-14..2, fy=0)
+    f.add(createPictureFrame('frame-hallway-1', 'hallway', -4.85, 1.8, -5, Math.PI / 2, 0.4, 0.5));
+    f.add(createPictureFrame('frame-hallway-2', 'hallway', 4.85, 1.8, -8, -Math.PI / 2, 0.4, 0.5));
+    f.add(createPictureFrame('frame-hallway-3', 'hallway', 0, 2.0, -13.85, 0, 0.5, 0.4));
 
-    // Pantry (x:-14 to -10, z:-15 to -18, fy=0)
-    f.add(createPictureFrame('frame-pantry-1', 'pantry', -12, 1.5, -17.85, 0, 0.4, 0.3));
+    // Bathroom Ground (x:-9..-5, z:-11..-5, fy=0)
+    f.add(createPictureFrame('frame-bathg-1', 'bathroom-ground', -8.85, 1.8, -8, Math.PI / 2, 0.4, 0.3));
 
-    // ── Upstairs ──
+    // Study (x:5..14, z:-14..-5, fy=0)
+    f.add(createPictureFrame('frame-study-1', 'study', 13.85, 1.8, -8, -Math.PI / 2, 0.5, 0.7));
+    f.add(createPictureFrame('frame-study-2', 'study', 9, 2.0, -13.85, 0, 0.6, 0.5));
+    f.add(createPictureFrame('frame-study-3', 'study', 7, 1.6, -5.15, Math.PI, 0.5, 0.4));
 
-    // Master Bedroom (x:-14 to -5, z:0 to -8, fy=4.5)
-    f.add(createPictureFrame('frame-master-1', 'master-bedroom', -13.85, 6.3, -3, Math.PI / 2, 0.6, 0.8));
-    f.add(createPictureFrame('frame-master-2', 'master-bedroom', -9.5, 6.5, -0.15, Math.PI, 0.5, 0.7));
-    f.add(createPictureFrame('frame-master-3', 'master-bedroom', -7, 6.3, -7.85, 0, 0.5, 0.4));
+    // ── Second Floor (floorY=4.1) ──
 
-    // Guest Room (x:+5 to +14, z:0 to -8, fy=4.5)
-    f.add(createPictureFrame('frame-guest-1', 'guest-room', 13.85, 6.3, -3, -Math.PI / 2, 0.5, 0.7));
-    f.add(createPictureFrame('frame-guest-2', 'guest-room', 9.5, 6.5, -7.85, 0, 0.6, 0.5));
+    // Upstairs Hallway (x:-5..5, z:-10..10, fy=4.1)
+    f.add(createPictureFrame('frame-uphall-1', 'upstairs-hallway', -4.85, 5.9, 5, Math.PI / 2, 0.5, 0.6));
+    f.add(createPictureFrame('frame-uphall-2', 'upstairs-hallway', 4.85, 5.9, 3, -Math.PI / 2, 0.5, 0.6));
 
-    // Children's Room (x:-14 to -5, z:-8 to -13, fy=4.5)
-    f.add(createPictureFrame('frame-children-1', 'childrens-room', -13.85, 6.3, -10, Math.PI / 2, 0.5, 0.5));
-    f.add(createPictureFrame('frame-children-2', 'childrens-room', -9.5, 6.5, -12.85, 0, 0.4, 0.3));
-    f.add(createPictureFrame('frame-children-3', 'childrens-room', -7, 6.0, -8.15, Math.PI, 0.5, 0.4));
+    // Music Room (x:-13..-5, z:2..10, fy=4.1)
+    f.add(createPictureFrame('frame-music-1', 'music-room', -12.85, 5.9, 6, Math.PI / 2, 0.6, 0.8));
+    f.add(createPictureFrame('frame-music-2', 'music-room', -9, 6.1, 9.85, Math.PI, 0.5, 0.4));
 
-    // Sewing Room (x:+5 to +14, z:-8 to -13, fy=4.5)
-    f.add(createPictureFrame('frame-sewing-1', 'sewing-room', 13.85, 6.3, -10, -Math.PI / 2, 0.5, 0.7));
-    f.add(createPictureFrame('frame-sewing-2', 'sewing-room', 9.5, 6.5, -12.85, 0, 0.4, 0.5));
+    // Sitting Room (x:-5..5, z:-10..2, fy=4.1)
+    f.add(createPictureFrame('frame-sitting-1', 'sitting-room', -4.85, 5.9, -5, Math.PI / 2, 0.5, 0.7));
+    f.add(createPictureFrame('frame-sitting-2', 'sitting-room', 4.85, 5.9, -7, -Math.PI / 2, 0.5, 0.5));
+    f.add(createPictureFrame('frame-sitting-3', 'sitting-room', 0, 6.1, -9.85, 0, 0.6, 0.5));
 
-    // Bathroom (x:+5 to +10, z:-13 to -16, fy=4.5)
-    f.add(createPictureFrame('frame-bath-1', 'bathroom', 9.85, 6.3, -14.5, -Math.PI / 2, 0.4, 0.3));
+    // Bedroom (x:2..10, z:-15..-8, fy=4.1)
+    f.add(createPictureFrame('frame-bedroom-1', 'bedroom', 9.85, 5.9, -11, -Math.PI / 2, 0.5, 0.7));
+    f.add(createPictureFrame('frame-bedroom-2', 'bedroom', 5, 6.1, -14.85, 0, 0.6, 0.5));
 
-    // Upstairs Hallway (x:-5 to +5, z:0 to -15, fy=4.5)
-    f.add(createPictureFrame('frame-uphall-1', 'upstairs-hallway', -4.85, 6.3, -5, Math.PI / 2, 0.5, 0.6));
-    f.add(createPictureFrame('frame-uphall-2', 'upstairs-hallway', 4.85, 6.3, -10, -Math.PI / 2, 0.5, 0.6));
+    // Upstairs Bathroom (x:-9..-5, z:-13..-5, fy=4.1)
+    f.add(createPictureFrame('frame-bathu-1', 'bathroom-upper', -8.85, 5.9, -9, Math.PI / 2, 0.4, 0.3));
 
-    // ── Attic ──
+    // ── Attic (floorY=8.1) ──
 
-    // Attic (x:-7 to +5, z:-1 to -10, fy=8) — sloped ceiling, keep frames low
-    f.add(createPictureFrame('frame-attic-1', 'attic', -6.85, 9.5, -5, Math.PI / 2, 0.5, 0.5));
-    f.add(createPictureFrame('frame-attic-2', 'attic', 0, 9.3, -1.15, Math.PI, 0.6, 0.4));
+    // Attic (x:-11..11, z:-13..11, fy=8.1) — sloped ceiling, keep frames low
+    f.add(createPictureFrame('frame-attic-1', 'attic', -10.85, 9.6, -2, Math.PI / 2, 0.5, 0.5));
+    f.add(createPictureFrame('frame-attic-2', 'attic', 0, 9.4, 10.85, Math.PI, 0.6, 0.4));
+    f.add(createPictureFrame('frame-attic-3', 'attic', 5, 9.6, -12.85, 0, 0.5, 0.5));
 
-    // Attic Nook (x:-7 to 0, z:-10 to -13, fy=8)
-    f.add(createPictureFrame('frame-nook-1', 'attic-nook', -6.85, 9.3, -11.5, Math.PI / 2, 0.4, 0.4));
+    // Attic Nook (x:-7..-2, z:-14..-9, fy=8.1)
+    f.add(createPictureFrame('frame-nook-1', 'attic-nook', -6.85, 9.4, -11.5, Math.PI / 2, 0.4, 0.4));
 
     console.log(`Picture frames placed — ${frameRegistry.size} frames registered`);
 }

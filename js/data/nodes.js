@@ -1,336 +1,315 @@
 // ── Camera Nodes ──
-// Fixed camera positions for the 1840s mansion.
+// Fixed camera positions mapped to the GLTF mansion model.
 //
-// ROOM BOUNDS REFERENCE (from rooms.js):
-// Grand Foyer:      x:-5..+5,    z:0..-8,    floorY=0,   ceilingY=7
-// Living Room:      x:-14..-5,   z:0..-8,    floorY=0
-// Dining Room:      x:+5..+14,   z:0..-8,    floorY=0
-// Hallway:          x:-5..+5,    z:-8..-15,  floorY=0
-// Kitchen:          x:-14..-5,   z:-8..-15,  floorY=0
-// Study:            x:+5..+14,   z:-8..-15,  floorY=0
-// Pantry:           x:-14..-10,  z:-15..-18, floorY=0
-// Upstairs Hallway: x:-5..+5,    z:0..-15,   floorY=4.5
-// Master Bedroom:   x:-14..-5,   z:0..-8,    floorY=4.5
-// Children's Room:  x:-14..-5,   z:-8..-13,  floorY=4.5
-// Guest Room:       x:+5..+14,   z:0..-8,    floorY=4.5
-// Sewing Room:      x:+5..+14,   z:-8..-13,  floorY=4.5
-// Bathroom:         x:+5..+10,   z:-13..-16, floorY=4.5
-// Attic:            x:-5..+5,    z:-2..-10,  floorY=8
-// Attic Nook:       x:-5..0,     z:-10..-13, floorY=8
-// Basement:         x:-7..+7,    z:-8..-16,  floorY=-3.5
-// Root Cellar:      x:-7..-2,    z:-16..-19, floorY=-3.5
+// MODEL COORDINATE REFERENCE:
+// Front doors at (±0.9, 0, 11.6). Fireplace ground at (0.1, 0.1, -3.2).
+// Stairs at (14, 0, -2.5) ground, (14, 3.7, -2.5) second floor.
+// Kitchen cluster at x:10-14, z:1-9.
+// Piano ground at (-8.3, 0, -2.1). Piano upper at (-8.7, 4.1, 6.5).
+// Bath ground at (-5.5, 0, -9.5). Bath upper at (-5.4, 4.1, -9.6).
+// Bed at (4.6, 4.1, -11.9). Sofas ground at (-10.9, z:0.5-4.6).
+// Attic furniture at y≈8.1, x:-11..11, z:-13..11.
+//
+// Eye height = floorY + 1.6
 
 export const cameraNodes = {
     // ── Exterior ──
     'sidewalk': {
-        position: { x: 0, y: 5, z: 22 },
+        position: { x: 0, y: 5, z: 30 },
         lookAt: { x: 0, y: 3, z: 0 },
         room: null,
-        description: 'You stand before a grand mansion. Columns rise like white sentinels. Old-growth oaks frame the scene like a painting.',
+        description: 'You stand before a grand mansion. Columns rise like white sentinels. Old-growth oaks frame the scene.',
         connections: ['front-path'],
     },
     'front-path': {
-        position: { x: 6, y: 2.5, z: 20 },
-        lookAt: { x: 1, y: 4, z: 3 },
+        position: { x: 6, y: 2.5, z: 25 },
+        lookAt: { x: 1, y: 4, z: 10 },
         room: null,
-        description: 'The path is cracked and weedy. The mansion grows larger with each step. The portico stretches wide and imperious.',
+        description: 'The path is cracked and weedy. The mansion grows larger with each step.',
         connections: ['sidewalk', 'porch'],
     },
     'porch': {
-        position: { x: 5, y: 1.8, z: 11 },
-        lookAt: { x: 1.5, y: 3.5, z: 5 },
+        position: { x: 5, y: 1.6, z: 15 },
+        lookAt: { x: 1.5, y: 2.5, z: 12 },
         room: null,
         description: 'The porch wraps around the mansion. Tall columns rise to the pediment. The wood creaks underfoot.',
         connections: ['front-path', 'front-door'],
     },
     'front-door': {
-        position: { x: 3, y: 1.8, z: 8 },
-        lookAt: { x: 1.5, y: 2.5, z: 5 },
+        position: { x: 2, y: 1.6, z: 13 },
+        lookAt: { x: 0, y: 2, z: 11 },
         room: null,
         description: 'A grand double door with a fanlight window above. Dark wood, tarnished handle. What waits inside?',
         connections: ['porch', 'foyer-entry'],
         requiresAction: { type: 'door-open' },
     },
 
-    // ── Grand Foyer (x:-5..+5, z:0..-8, floorY=0, eye=1.6) ──
+    // ── Grand Foyer (x:-5..5, z:2..12, floorY=0, eye=1.6) ──
+    // Front doors at z=11.6, fireplace at z=-3.2 is deeper
     'foyer-entry': {
-        position: { x: 0, y: 1.6, z: -1.5 },
-        lookAt: { x: 0, y: 3, z: -5 },
+        position: { x: 0, y: 1.6, z: 10 },
+        lookAt: { x: 0, y: 2, z: 3 },
         room: 'grand-foyer',
-        description: 'The foyer soars above you — double height, breathtaking. A sweeping staircase curves upward. Doors in every direction.',
-        connections: ['front-door', 'foyer-stairs', 'foyer-left', 'foyer-right'],
+        description: 'The foyer opens before you. Doors in every direction. Dust motes drift in pale light.',
+        connections: ['front-door', 'foyer-deep', 'foyer-left', 'foyer-right'],
     },
-    'foyer-stairs': {
-        position: { x: 0, y: 1.6, z: -4.5 },
-        lookAt: { x: 0, y: 5, z: -7 },
+    'foyer-deep': {
+        position: { x: 0, y: 1.6, z: 5 },
+        lookAt: { x: 0, y: 2, z: 0 },
         room: 'grand-foyer',
-        description: 'The staircase spirals upward into shadow. Each step groans with age. A bannister smooth from a thousand hands.',
-        connections: ['foyer-entry', 'upstairs-landing'],
+        description: 'Deeper into the foyer. A corridor extends ahead. The stairwell is to the right.',
+        connections: ['foyer-entry', 'hallway-entry', 'stairwell-entry'],
     },
     'foyer-left': {
-        position: { x: -3.5, y: 1.6, z: -3 },
-        lookAt: { x: -8, y: 1.6, z: -3.5 },
+        position: { x: -3.5, y: 1.6, z: 7 },
+        lookAt: { x: -8, y: 1.6, z: 5 },
         room: 'grand-foyer',
-        description: 'An archway opens to the left. Beyond it, the shadow of a fireplace.',
+        description: 'An archway opens to the left. Beyond, the shadow of a piano.',
         connections: ['foyer-entry', 'living-room-entry'],
     },
     'foyer-right': {
-        position: { x: 3.5, y: 1.6, z: -3 },
-        lookAt: { x: 8, y: 1.6, z: -3.5 },
+        position: { x: 3.5, y: 1.6, z: 7 },
+        lookAt: { x: 7, y: 1.6, z: 7 },
         room: 'grand-foyer',
-        description: 'An archway to the right. A long table stretches in the dimness. The dining room.',
-        connections: ['foyer-entry', 'dining-entry'],
+        description: 'An archway to the right. The drawing room.',
+        connections: ['foyer-entry', 'drawing-room-entry'],
     },
 
-    // ── Living Room (x:-14..-5, z:0..-8, floorY=0, eye=1.6) ──
+    // ── Living Room (x:-13..-5, z:0..10, floorY=0, eye=1.6) ──
+    // Sofas at (-10.9, 0.5) and (-10.8, 4.6), piano at (-8.3, -2.1)
     'living-room-entry': {
-        position: { x: -6.5, y: 1.6, z: -3 },
-        lookAt: { x: -10, y: 1.6, z: -5 },
+        position: { x: -7, y: 1.6, z: 5 },
+        lookAt: { x: -10, y: 1.6, z: 3 },
         room: 'living-room',
-        description: 'The living room unfolds — a sofa draped in a sheet, a cold fireplace, a stopped clock.',
-        connections: ['foyer-left', 'living-room-fireplace', 'living-room-window'],
+        description: 'The living room unfolds — sofas draped in sheets, a silent piano against the wall.',
+        connections: ['foyer-left', 'living-room-piano', 'living-room-window'],
     },
-    'living-room-fireplace': {
-        position: { x: -11, y: 1.6, z: -6 },
-        lookAt: { x: -13.5, y: 2, z: -6 },
+    'living-room-piano': {
+        position: { x: -9, y: 1.6, z: -1 },
+        lookAt: { x: -8.3, y: 1.2, z: -2.1 },
         room: 'living-room',
-        description: 'The fireplace is large enough to stand in. Ashes and old coals. Something glints in the soot.',
+        description: 'The piano sits against the wall, keys yellowed. A sheet of music rests on the stand.',
         connections: ['living-room-entry', 'living-room-window'],
     },
     'living-room-window': {
-        position: { x: -10, y: 1.6, z: -1.5 },
-        lookAt: { x: -13.5, y: 2, z: -1.5 },
+        position: { x: -11, y: 1.6, z: 4 },
+        lookAt: { x: -12.5, y: 2, z: 4 },
         room: 'living-room',
-        description: 'Pale light filters through lace curtains. A painting hangs above the mantel. The eyes seem to follow you.',
-        connections: ['living-room-entry', 'living-room-fireplace'],
+        description: 'Two sofas face each other. Pale light filters through lace curtains.',
+        connections: ['living-room-entry', 'living-room-piano'],
     },
 
-    // ── Dining Room (x:+5..+14, z:0..-8, floorY=0, eye=1.6) ──
-    'dining-entry': {
-        position: { x: 7, y: 1.6, z: -3 },
-        lookAt: { x: 10, y: 1.6, z: -6 },
-        room: 'dining-room',
-        description: 'A long table, places set with chipped china. Candelabra. A chandelier hangs dark above.',
-        connections: ['foyer-right', 'dining-table', 'dining-cabinet'],
+    // ── Drawing Room (x:5..10, z:0..10, floorY=0, eye=1.6) ──
+    // Sofa at (6.1, 8), sofa at (3.2, -3.4)
+    'drawing-room-entry': {
+        position: { x: 7, y: 1.6, z: 7 },
+        lookAt: { x: 6, y: 1.6, z: 3 },
+        room: 'drawing-room',
+        description: 'The drawing room. A sofa faces the window. Dust covers everything.',
+        connections: ['foyer-right', 'drawing-room-deep', 'kitchen-entry'],
     },
-    'dining-table': {
-        position: { x: 9.5, y: 1.6, z: -5 },
-        lookAt: { x: 9.5, y: 1.2, z: -7.5 },
-        room: 'dining-room',
-        description: 'The table runs the length of the room. Place settings for twelve. Only dust dines here now.',
-        connections: ['dining-entry', 'dining-cabinet'],
-    },
-    'dining-cabinet': {
-        position: { x: 12, y: 1.6, z: -2 },
-        lookAt: { x: 13.5, y: 2, z: -2 },
-        room: 'dining-room',
-        description: 'A tall china cabinet. Behind the glass, delicate cups and saucers. One shelf holds something unexpected.',
-        connections: ['dining-entry', 'dining-table'],
+    'drawing-room-deep': {
+        position: { x: 6, y: 1.6, z: 2 },
+        lookAt: { x: 3, y: 1.6, z: -3 },
+        room: 'drawing-room',
+        description: 'A fireplace stands cold. Chairs arranged for conversation that never came.',
+        connections: ['drawing-room-entry'],
     },
 
-    // ── Hallway (x:-5..+5, z:-8..-15, floorY=0, eye=1.6) ──
+    // ── Kitchen (x:10..15, z:0..10, floorY=0, eye=1.6) ──
+    // Kitchen cabinets 10-14, fridge at 13.3, sink at 10.9
+    'kitchen-entry': {
+        position: { x: 11, y: 1.6, z: 6 },
+        lookAt: { x: 13, y: 1.6, z: 4 },
+        room: 'kitchen',
+        description: 'The kitchen. Cabinets line every wall, a deep sink, pots hanging like sleeping bats.',
+        connections: ['drawing-room-entry', 'kitchen-deep', 'stairwell-entry'],
+    },
+    'kitchen-deep': {
+        position: { x: 13, y: 1.6, z: 3 },
+        lookAt: { x: 13.5, y: 1.6, z: 6 },
+        room: 'kitchen',
+        description: 'The fridge hums faintly — or is that your imagination? Shelves of expired provisions.',
+        connections: ['kitchen-entry'],
+    },
+
+    // ── Hallway (x:-5..5, z:-14..2, floorY=0, eye=1.6) ──
+    // Fireplace at (0.1, -3.2), pictures on back wall at z≈-14
     'hallway-entry': {
-        position: { x: 0, y: 1.6, z: -9 },
-        lookAt: { x: 0, y: 1.6, z: -13 },
+        position: { x: 0, y: 1.6, z: 1 },
+        lookAt: { x: 0, y: 1.6, z: -5 },
         room: 'hallway',
-        description: 'The hallway stretches deep into the house. Wallpaper peels in long strips. Doors on either side.',
-        connections: ['foyer-entry', 'hallway-mid', 'kitchen-entry', 'study-door'],
+        description: 'The hallway stretches deep into the house. The wallpaper peels in long strips.',
+        connections: ['foyer-deep', 'hallway-fireplace', 'hallway-end'],
     },
-    'hallway-mid': {
-        position: { x: 0, y: 1.6, z: -11.5 },
-        lookAt: { x: 0, y: 1.6, z: -15 },
+    'hallway-fireplace': {
+        position: { x: 1, y: 1.6, z: -2.5 },
+        lookAt: { x: 0.1, y: 1.2, z: -3.2 },
         room: 'hallway',
-        description: 'Deeper now. The light fades. A door at the end — and stairs going down into darkness.',
-        connections: ['hallway-entry', 'hallway-end', 'kitchen-entry'],
+        description: 'The fireplace is large enough to stand in. Ashes and old coals. Something glints in the soot.',
+        connections: ['hallway-entry', 'hallway-end'],
     },
     'hallway-end': {
-        position: { x: 0, y: 1.6, z: -14 },
-        lookAt: { x: 0, y: 0, z: -15 },
+        position: { x: 0, y: 1.6, z: -8 },
+        lookAt: { x: 0, y: 1.6, z: -13 },
         room: 'hallway',
-        description: 'The hallway ends. A heavy door leads to the basement stairs. Cool air rises from below.',
-        connections: ['hallway-mid', 'basement-stairs'],
+        description: 'Deeper now. The light fades. Doors on either side — a bathroom, a study.',
+        connections: ['hallway-fireplace', 'bathroom-ground-entry', 'study-door'],
     },
 
-    // ── Kitchen (x:-14..-5, z:-8..-15, floorY=0, eye=1.6) ──
-    'kitchen-entry': {
-        position: { x: -7, y: 1.6, z: -9.5 },
-        lookAt: { x: -10, y: 1.6, z: -12 },
-        room: 'kitchen',
-        description: 'The kitchen. An old iron stove, a deep sink, pots hanging from hooks like sleeping bats.',
-        connections: ['hallway-entry', 'kitchen-stove', 'pantry-door'],
-    },
-    'kitchen-stove': {
-        position: { x: -11, y: 1.6, z: -12 },
-        lookAt: { x: -13.5, y: 1.6, z: -12 },
-        room: 'kitchen',
-        description: 'The stove is massive and cold. A kettle sits on top, green with age. The warming oven hangs open.',
-        connections: ['kitchen-entry', 'pantry-door'],
+    // ── Ground Floor Bathroom (x:-9..-5, z:-11..-5, floorY=0, eye=1.6) ──
+    // Bath at (-5.5, -9.5), sink at (-7.6, -5.7)
+    'bathroom-ground-entry': {
+        position: { x: -6.5, y: 1.6, z: -7 },
+        lookAt: { x: -5.5, y: 1.2, z: -9.5 },
+        room: 'bathroom-ground',
+        description: 'A clawfoot tub behind a curtain. The sink is stained. Cold tiles underfoot.',
+        connections: ['hallway-end'],
     },
 
-    // ── Pantry (x:-14..-10, z:-15..-18, floorY=0, eye=1.6) ──
-    'pantry-door': {
-        position: { x: -12, y: 1.6, z: -16 },
-        lookAt: { x: -12, y: 1.6, z: -17.5 },
-        room: 'pantry',
-        description: 'A narrow room. Shelves floor to ceiling, lined with jars. Dust-covered labels. A mouse has been here.',
-        connections: ['kitchen-entry', 'kitchen-stove'],
-    },
-
-    // ── Study (x:+5..+14, z:-8..-15, floorY=0, eye=1.6) ──
+    // ── Study (x:5..14, z:-14..-5, floorY=0, eye=1.6) ──
+    // Pictures at (8.8, -10.8) and (8.8, -6.8)
     'study-door': {
-        position: { x: 4, y: 1.6, z: -11 },
-        lookAt: { x: 6, y: 1.6, z: -11 },
+        position: { x: 4, y: 1.6, z: -7 },
+        lookAt: { x: 6, y: 1.6, z: -8 },
         room: 'hallway',
         description: 'A heavy wooden door. It seems to be locked. A keyhole catches the light.',
-        connections: ['hallway-entry', 'study-entry'],
+        connections: ['hallway-end', 'study-entry'],
         requiresAction: { type: 'unlock', key: 'skeleton-key' },
     },
     'study-entry': {
-        position: { x: 8, y: 1.6, z: -10 },
-        lookAt: { x: 10, y: 1.6, z: -13 },
+        position: { x: 7, y: 1.6, z: -8 },
+        lookAt: { x: 9, y: 1.6, z: -10 },
         room: 'study',
-        description: 'The study. Papers carpet the desk and floor. Bookshelves line every wall. The leather chair is worn smooth.',
+        description: 'The study. Papers carpet the desk and floor. Bookshelves line every wall.',
         connections: ['study-door', 'study-desk'],
     },
     'study-desk': {
-        position: { x: 10, y: 1.6, z: -13.5 },
-        lookAt: { x: 13, y: 1.2, z: -14 },
+        position: { x: 9, y: 1.6, z: -12 },
+        lookAt: { x: 8.8, y: 2, z: -13.5 },
         room: 'study',
-        description: 'The desk is buried in correspondence. Letters, receipts, a half-written journal. Someone was searching for something.',
+        description: 'The desk is buried in correspondence. Letters, receipts, a half-written journal.',
         connections: ['study-entry'],
     },
 
-    // ── Upstairs Landing / Hallway (x:-5..+5, z:0..-15, floorY=4.5, eye=6.1) ──
+    // ── Stairwell (x:12..16, z:-6..0, floorY=0, eye=1.6) ──
+    // Stairs at (14, 0, -2.5)
+    'stairwell-entry': {
+        position: { x: 13, y: 1.6, z: -1 },
+        lookAt: { x: 14, y: 3, z: -2.5 },
+        room: 'stairwell',
+        description: 'The staircase winds upward. Each step groans with age. The bannister is smooth from a thousand hands.',
+        connections: ['foyer-deep', 'kitchen-entry', 'upstairs-landing'],
+    },
+
+    // ── Upstairs Landing (x:-5..5, z:0..10, floorY=4.1, eye=5.7) ──
     'upstairs-landing': {
-        position: { x: 0, y: 6.1, z: -3 },
-        lookAt: { x: 0, y: 6.1, z: -9 },
+        position: { x: 3, y: 5.7, z: 3 },
+        lookAt: { x: 0, y: 5.7, z: 0 },
         room: 'upstairs-hallway',
-        description: 'The upper hallway. Closed doors and creaking boards. A narrow stair continues up to the attic.',
-        connections: ['foyer-stairs', 'master-entry', 'childrens-entry', 'guest-entry', 'sewing-entry', 'bathroom-entry', 'attic-stairs'],
+        description: 'The upper hallway. Closed doors and creaking boards.',
+        connections: ['stairwell-entry', 'upstairs-front', 'sitting-room-entry', 'music-room-entry', 'bedroom-entry', 'bathroom-upper-entry', 'attic-stairs'],
+    },
+    'upstairs-front': {
+        position: { x: 0, y: 5.7, z: 7 },
+        lookAt: { x: 0, y: 5.7, z: 3 },
+        room: 'upstairs-hallway',
+        description: 'The front of the upper hallway. Light filters through a tall window.',
+        connections: ['upstairs-landing', 'music-room-entry'],
     },
 
-    // ── Master Bedroom (x:-14..-5, z:0..-8, floorY=4.5, eye=6.1) ──
-    'master-entry': {
-        position: { x: -8, y: 6.1, z: -3 },
-        lookAt: { x: -10, y: 6.1, z: -5 },
-        room: 'master-bedroom',
-        description: 'The master bedroom. A large bed, still made. The wardrobe door hangs open. Moonlight through lace.',
-        connections: ['upstairs-landing', 'master-bed', 'master-vanity'],
-    },
-    'master-bed': {
-        position: { x: -11, y: 6.1, z: -5.5 },
-        lookAt: { x: -13.5, y: 5.8, z: -5.5 },
-        room: 'master-bedroom',
-        description: 'The bed is enormous and old. Pillows still dented. A nightstand holds a lamp and a book, open face-down.',
-        connections: ['master-entry', 'master-vanity'],
-    },
-    'master-vanity': {
-        position: { x: -9, y: 6.1, z: -1.5 },
-        lookAt: { x: -13.5, y: 6.1, z: -1 },
-        room: 'master-bedroom',
-        description: 'A vanity table with a tarnished mirror. Perfume bottles, a hairbrush with silver strands still caught in it.',
-        connections: ['master-entry', 'master-bed'],
+    // ── Music Room (x:-13..-5, z:2..10, floorY=4.1, eye=5.7) ──
+    // Piano at (-8.7, 4.1, 6.5)
+    'music-room-entry': {
+        position: { x: -7, y: 5.7, z: 6 },
+        lookAt: { x: -8.7, y: 5.4, z: 6.5 },
+        room: 'music-room',
+        description: 'A grand piano sits by the window. Sheet music scattered on the floor. The keys are yellowed.',
+        connections: ['upstairs-landing', 'upstairs-front'],
     },
 
-    // ── Children's Room (x:-14..-5, z:-8..-13, floorY=4.5, eye=6.1) ──
-    'childrens-entry': {
-        position: { x: -9, y: 6.1, z: -10 },
-        lookAt: { x: -11, y: 5.8, z: -12 },
-        room: 'childrens-room',
-        description: "A child's room. Crayon drawings cover the walls — a house, a family, a dog. The toy chest overflows.",
-        connections: ['upstairs-landing'],
+    // ── Sitting Room (x:-5..5, z:-10..2, floorY=4.1, eye=5.7) ──
+    // Fireplace at (0, 4.1, -3.2), sofas at (0/-2, -4.8/-6.8)
+    'sitting-room-entry': {
+        position: { x: 0, y: 5.7, z: -2 },
+        lookAt: { x: 0, y: 5.7, z: -5 },
+        room: 'sitting-room',
+        description: 'A sitting room with a cold fireplace. Two sofas face each other across a threadbare rug.',
+        connections: ['upstairs-landing', 'sitting-room-deep'],
+    },
+    'sitting-room-deep': {
+        position: { x: -1, y: 5.7, z: -6 },
+        lookAt: { x: 0, y: 5.4, z: -3.2 },
+        room: 'sitting-room',
+        description: 'The warmth left this room long ago. The mantelpiece holds a stopped clock.',
+        connections: ['sitting-room-entry', 'bathroom-upper-entry'],
     },
 
-    // ── Guest Room (x:+5..+14, z:0..-8, floorY=4.5, eye=6.1) ──
-    'guest-entry': {
-        position: { x: 8.5, y: 6.1, z: -3 },
-        lookAt: { x: 10, y: 6.1, z: -6 },
-        room: 'guest-room',
-        description: 'A spare room. A writing desk by the window. An unfinished letter. The ink has dried in the well.',
-        connections: ['upstairs-landing'],
+    // ── Bedroom (x:2..10, z:-15..-8, floorY=4.1, eye=5.7) ──
+    // Bed at (4.6, 4.1, -11.9), dressers at (2.9/-6.2/8.3, -6.8/-13.3)
+    'bedroom-entry': {
+        position: { x: 5, y: 5.7, z: -9 },
+        lookAt: { x: 4.6, y: 5.4, z: -12 },
+        room: 'bedroom',
+        description: 'The bedroom. A large bed, still made. Dressers line the walls. The wardrobe hangs open.',
+        connections: ['upstairs-landing', 'bedroom-bed'],
+    },
+    'bedroom-bed': {
+        position: { x: 5, y: 5.7, z: -12 },
+        lookAt: { x: 8, y: 5.7, z: -13 },
+        room: 'bedroom',
+        description: 'The bed is enormous and old. Pillows still dented. A nightstand holds a lamp and a book.',
+        connections: ['bedroom-entry'],
     },
 
-    // ── Sewing Room (x:+5..+14, z:-8..-13, floorY=4.5, eye=6.1) ──
-    'sewing-entry': {
-        position: { x: 8.5, y: 6.1, z: -10 },
-        lookAt: { x: 10, y: 6.1, z: -12 },
-        room: 'sewing-room',
-        description: 'A headless mannequin stands watch. Thread spools in every color. The treadle machine sits poised.',
-        connections: ['upstairs-landing'],
+    // ── Upstairs Bathroom (x:-9..-5, z:-13..-5, floorY=4.1, eye=5.7) ──
+    // Bath at (-5.4, 4.1, -9.6), sink at (-8.6, 4.1, -8.2), bathroom cabinets
+    'bathroom-upper-entry': {
+        position: { x: -6.5, y: 5.7, z: -8 },
+        lookAt: { x: -5.4, y: 5.4, z: -9.6 },
+        room: 'bathroom-upper',
+        description: 'A clawfoot tub, bone dry. The medicine cabinet door hangs by one hinge.',
+        connections: ['sitting-room-deep', 'upstairs-landing'],
     },
 
-    // ── Bathroom (x:+5..+10, z:-13..-16, floorY=4.5, eye=6.1) ──
-    'bathroom-entry': {
-        position: { x: 7.5, y: 6.1, z: -14.5 },
-        lookAt: { x: 7.5, y: 6.1, z: -15.5 },
-        room: 'bathroom',
-        description: 'A clawfoot tub, bone dry. The mirror is cracked. The medicine cabinet door hangs by one hinge.',
-        connections: ['upstairs-landing'],
-    },
-
-    // ── Attic (x:-7..+7, z:-1..-13, floorY=8, eye=9.6) ──
+    // ── Attic (x:-11..11, z:-13..11, floorY=8.1, eye=9.7) ──
     'attic-stairs': {
-        position: { x: 0, y: 7.5, z: -13 },
-        lookAt: { x: 0, y: 9, z: -6 },
+        position: { x: 10, y: 7.5, z: -2 },
+        lookAt: { x: 5, y: 9.5, z: 0 },
         room: 'upstairs-hallway',
         description: 'A narrow stair leads up into shadow. Cobwebs drape the railings. Warm air descends.',
         connections: ['upstairs-landing', 'attic-entry'],
     },
     'attic-entry': {
-        position: { x: 0, y: 9.6, z: -4 },
-        lookAt: { x: 0, y: 9.4, z: -8 },
+        position: { x: 3, y: 9.7, z: 0 },
+        lookAt: { x: 0, y: 9.5, z: 5 },
         room: 'attic',
-        description: 'The attic. A bare bulb hangs from a cord. Trunks, old clothes, stacked boxes. The sloped ceiling presses close.',
-        connections: ['attic-stairs', 'attic-trunks', 'attic-nook-entry'],
+        description: 'The attic. Trunks, old clothes, stacked boxes. The sloped ceiling presses close.',
+        connections: ['attic-stairs', 'attic-front', 'attic-back', 'attic-nook-entry'],
     },
-    'attic-trunks': {
-        position: { x: -3, y: 9.6, z: -9 },
-        lookAt: { x: -5, y: 9.4, z: -11 },
+    'attic-front': {
+        position: { x: -2, y: 9.7, z: 8 },
+        lookAt: { x: -4, y: 9.5, z: 10 },
         room: 'attic',
-        description: 'Old steamer trunks, their latches rusted. Moth-eaten coats hang from a rod. What is in the trunks?',
+        description: 'Boxes stacked to the rafters. A rocking chair faces the window. A globe, a gramophone.',
+        connections: ['attic-entry', 'attic-nook-entry'],
+    },
+    'attic-back': {
+        position: { x: 3, y: 9.7, z: -8 },
+        lookAt: { x: 5, y: 9.5, z: -10 },
+        room: 'attic',
+        description: 'More boxes. Old bikes lean against the wall. Shelves of forgotten things.',
         connections: ['attic-entry'],
     },
 
-    // ── Attic Nook (x:-7..-2, z:-13..-16, floorY=8, eye=9.6) ──
+    // ── Attic Nook (x:-7..-2, z:-14..-9, floorY=8.1, eye=9.7) ──
     'attic-nook-entry': {
-        position: { x: -4, y: 9.6, z: -14 },
-        lookAt: { x: -5, y: 9.4, z: -15 },
+        position: { x: -4, y: 9.7, z: -10 },
+        lookAt: { x: -5, y: 9.5, z: -11 },
         room: 'attic-nook',
-        description: 'Behind the boxes — a hidden corner. Someone made this their secret place. A small table, a candle stub, a box.',
+        description: 'Behind the boxes — a hidden corner. Someone made this their secret place. A small table, a candle stub.',
         connections: ['attic-entry'],
         hidden: true,
-    },
-
-    // ── Basement (x:-7..+7, z:-8..-16, floorY=-3.5, eye=-1.9) ──
-    'basement-stairs': {
-        position: { x: 0, y: -0.5, z: -14.5 },
-        lookAt: { x: 0, y: -2, z: -12 },
-        room: 'hallway',
-        description: 'Stone steps descend into cool darkness. The air changes — damp, earthy. Your footsteps echo.',
-        connections: ['hallway-end', 'basement-entry'],
-    },
-    'basement-entry': {
-        position: { x: 0, y: -1.9, z: -12 },
-        lookAt: { x: 0, y: -1.9, z: -15 },
-        room: 'basement',
-        description: 'The basement. Stone walls, a dirt floor. A wine rack, a coal chute, a heavy workbench.',
-        connections: ['basement-stairs', 'basement-workbench', 'root-cellar-entry'],
-    },
-    'basement-workbench': {
-        position: { x: -5, y: -1.9, z: -13 },
-        lookAt: { x: -6.5, y: -1.5, z: -13 },
-        room: 'basement',
-        description: 'The workbench is scarred with saw marks. Tools hang on pegs. A vice grips nothing.',
-        connections: ['basement-entry'],
-    },
-
-    // ── Root Cellar (x:-7..-2, z:-16..-19, floorY=-3.5, eye=-1.9) ──
-    'root-cellar-entry': {
-        position: { x: -4.5, y: -1.9, z: -17 },
-        lookAt: { x: -6, y: -1.9, z: -18 },
-        room: 'root-cellar',
-        description: 'A narrow doorway into the root cellar. Shelves of old preserves. A locked chest sits heavy in the corner.',
-        connections: ['basement-entry'],
     },
 };
 

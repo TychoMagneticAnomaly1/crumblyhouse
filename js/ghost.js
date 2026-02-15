@@ -316,85 +316,93 @@ const GHOST_SPEED = 0.45;
 // "Human level" means feet on the floor, head at ~2.35 above.
 
 // Interior path with proper floor-level Y values and stair transitions.
-// floorY values from rooms.js: ground=0, upstairs=4.5, attic=8, basement=-3.5
+// floorY values from rooms.js: ground=0, second=4.1, attic=8.1
 // Ghost feet sit on floor, so y = floorY.
+// Stairs at x≈14, z≈-2.5 connecting all floors.
 // 'pause' duration multiplier — ghost lingers at windows and interesting spots.
 // 'onStairs' marks transition segments where Y interpolates between floors.
 
 const interiorPath = [
     // ── Ground Floor ──
-    { x: 0, y: 0, z: -3, duration: 4, room: 'grand-foyer' },
-    { x: -2, y: 0, z: -5, duration: 3, room: 'grand-foyer' },
+    { x: 0, y: 0, z: 8, duration: 4, room: 'grand-foyer' },
+    { x: -2, y: 0, z: 5, duration: 3, room: 'grand-foyer' },
 
     // Walk into hallway
-    { x: 0, y: 0, z: -10, duration: 4, room: 'hallway' },
+    { x: 0, y: 0, z: -2, duration: 4, room: 'hallway' },
 
-    // Into kitchen, pause at window
-    { x: -7, y: 0, z: -10, duration: 3, room: 'kitchen' },
-    { x: -10, y: 0, z: -9, duration: 5, room: 'kitchen', atWindow: true, pause: true },
-    { x: -7, y: 0, z: -11, duration: 3, room: 'kitchen' },
+    // Into kitchen, pause
+    { x: 11, y: 0, z: 5, duration: 4, room: 'kitchen' },
+    { x: 13, y: 0, z: 4, duration: 5, room: 'kitchen', pause: true },
+    { x: 11, y: 0, z: 2, duration: 3, room: 'kitchen' },
 
-    // Back through hallway
-    { x: 0, y: 0, z: -10, duration: 3, room: 'hallway' },
+    // Back through drawing room
+    { x: 7, y: 0, z: 5, duration: 3, room: 'drawing-room' },
 
     // Into living room
-    { x: -8, y: 0, z: -3, duration: 4, room: 'living-room' },
-    { x: -11, y: 0, z: -2, duration: 4, room: 'living-room', atWindow: true, pause: true },
-    { x: -7, y: 0, z: -4, duration: 3, room: 'living-room' },
+    { x: -8, y: 0, z: 5, duration: 4, room: 'living-room' },
+    { x: -11, y: 0, z: 4, duration: 4, room: 'living-room', atWindow: true, pause: true },
+    { x: -7, y: 0, z: 3, duration: 3, room: 'living-room' },
 
-    // Back to foyer, approach grand staircase
-    { x: 0, y: 0, z: -2, duration: 3, room: 'grand-foyer' },
+    // Back to foyer, approach stairwell
+    { x: 0, y: 0, z: 6, duration: 3, room: 'grand-foyer' },
+    { x: 12, y: 0, z: -1, duration: 4, room: 'stairwell' },
 
-    // ── Float up grand staircase ── (z=-2 to z=-7, y=0 to y=4.5)
-    { x: 0, y: 0, z: -2, duration: 1, room: 'grand-foyer', onStairs: true },
-    { x: 0, y: 1.5, z: -3.5, duration: 2, room: 'grand-foyer', onStairs: true },
-    { x: 0, y: 3.0, z: -5, duration: 2, room: 'grand-foyer', onStairs: true },
-    { x: 0, y: 4.5, z: -7, duration: 2, room: 'upstairs-hallway', onStairs: true },
+    // ── Float up staircase ── (x≈14, z≈-2.5, y=0 to y=4.1)
+    { x: 14, y: 0, z: -2.5, duration: 1, room: 'stairwell', onStairs: true },
+    { x: 14, y: 1.4, z: -2.5, duration: 2, room: 'stairwell', onStairs: true },
+    { x: 14, y: 2.8, z: -2.5, duration: 2, room: 'stairwell', onStairs: true },
+    { x: 14, y: 4.1, z: -2.5, duration: 2, room: 'upstairs-hallway', onStairs: true },
 
-    // ── Upstairs ──
-    { x: 0, y: 4.5, z: -5, duration: 3, room: 'upstairs-hallway' },
+    // ── Second Floor ──
+    { x: 3, y: 4.1, z: 3, duration: 3, room: 'upstairs-hallway' },
 
-    // Master bedroom — pause at window
-    { x: -7, y: 4.5, z: -3, duration: 4, room: 'master-bedroom' },
-    { x: -11, y: 4.5, z: -1, duration: 5, room: 'master-bedroom', atWindow: true, pause: true },
-    { x: -7, y: 4.5, z: -4, duration: 3, room: 'master-bedroom' },
+    // Music room — piano
+    { x: -7, y: 4.1, z: 6, duration: 4, room: 'music-room' },
+    { x: -9, y: 4.1, z: 6.5, duration: 5, room: 'music-room', atWindow: true, pause: true },
+    { x: -5, y: 4.1, z: 5, duration: 3, room: 'music-room' },
 
     // Back to hallway
-    { x: 0, y: 4.5, z: -5, duration: 2, room: 'upstairs-hallway' },
+    { x: 0, y: 4.1, z: 3, duration: 2, room: 'upstairs-hallway' },
 
-    // Guest room — pause at window
-    { x: 7, y: 4.5, z: -3, duration: 4, room: 'guest-room' },
-    { x: 11, y: 4.5, z: -1, duration: 5, room: 'guest-room', atWindow: true, pause: true },
-    { x: 7, y: 4.5, z: -4, duration: 3, room: 'guest-room' },
+    // Sitting room
+    { x: 0, y: 4.1, z: -4, duration: 4, room: 'sitting-room' },
+    { x: -2, y: 4.1, z: -5, duration: 3, room: 'sitting-room', pause: true },
+    { x: 0, y: 4.1, z: -2, duration: 2, room: 'sitting-room' },
 
-    // Through hallway toward attic stairs
-    { x: 0, y: 4.5, z: -10, duration: 3, room: 'upstairs-hallway' },
+    // Bedroom
+    { x: 5, y: 4.1, z: -10, duration: 4, room: 'bedroom' },
+    { x: 5, y: 4.1, z: -12, duration: 5, room: 'bedroom', atWindow: true, pause: true },
+    { x: 4, y: 4.1, z: -9, duration: 3, room: 'bedroom' },
 
-    // ── Float up attic stairs ── (z=-13, y=4.5 to y=8, stairs go +z)
-    { x: 0, y: 4.5, z: -13, duration: 2, room: 'upstairs-hallway', onStairs: true },
-    { x: 0, y: 6.25, z: -11.5, duration: 2, room: 'upstairs-hallway', onStairs: true },
-    { x: 0, y: 8, z: -9.5, duration: 2, room: 'attic', onStairs: true },
+    // To stairwell for attic
+    { x: 12, y: 4.1, z: -2, duration: 3, room: 'upstairs-hallway' },
+
+    // ── Float up to attic ── (x≈14, z≈-2.5, y=4.1 to y=8.1)
+    { x: 14, y: 4.1, z: -2.5, duration: 2, room: 'upstairs-hallway', onStairs: true },
+    { x: 14, y: 6.1, z: -2.5, duration: 2, room: 'upstairs-hallway', onStairs: true },
+    { x: 10, y: 8.1, z: -1, duration: 2, room: 'attic', onStairs: true },
 
     // ── Attic ──
-    { x: -2, y: 8, z: -6, duration: 4, room: 'attic', pause: true },
-    { x: 2, y: 8, z: -8, duration: 4, room: 'attic' },
+    { x: 3, y: 8.1, z: 5, duration: 4, room: 'attic', pause: true },
+    { x: -2, y: 8.1, z: -5, duration: 4, room: 'attic' },
 
-    // ── Float back down attic stairs ──
-    { x: 0, y: 8, z: -9.5, duration: 2, room: 'attic', onStairs: true },
-    { x: 0, y: 6.25, z: -11.5, duration: 2, room: 'upstairs-hallway', onStairs: true },
-    { x: 0, y: 4.5, z: -13, duration: 2, room: 'upstairs-hallway', onStairs: true },
+    // ── Float back down to second floor ──
+    { x: 10, y: 8.1, z: -1, duration: 3, room: 'attic', onStairs: true },
+    { x: 14, y: 6.1, z: -2.5, duration: 2, room: 'upstairs-hallway', onStairs: true },
+    { x: 14, y: 4.1, z: -2.5, duration: 2, room: 'upstairs-hallway', onStairs: true },
 
-    // Back downstairs
-    { x: 0, y: 4.5, z: -7, duration: 2, room: 'upstairs-hallway' },
+    // Back through second floor
+    { x: 3, y: 4.1, z: 3, duration: 2, room: 'upstairs-hallway' },
 
-    // ── Float down grand staircase ──
-    { x: 0, y: 4.5, z: -7, duration: 1, room: 'upstairs-hallway', onStairs: true },
-    { x: 0, y: 3.0, z: -5, duration: 2, room: 'grand-foyer', onStairs: true },
-    { x: 0, y: 1.5, z: -3.5, duration: 2, room: 'grand-foyer', onStairs: true },
-    { x: 0, y: 0, z: -2, duration: 2, room: 'grand-foyer', onStairs: true },
+    // ── Float down to ground floor ──
+    { x: 14, y: 4.1, z: -2.5, duration: 3, room: 'upstairs-hallway', onStairs: true },
+    { x: 14, y: 2.8, z: -2.5, duration: 2, room: 'stairwell', onStairs: true },
+    { x: 14, y: 1.4, z: -2.5, duration: 2, room: 'stairwell', onStairs: true },
+    { x: 14, y: 0, z: -2.5, duration: 2, room: 'stairwell', onStairs: true },
 
     // Wander foyer before looping
-    { x: 1, y: 0, z: -4, duration: 3, room: 'grand-foyer' },
+    { x: 3, y: 0, z: 6, duration: 3, room: 'grand-foyer' },
+    { x: 1, y: 0, z: 8, duration: 3, room: 'grand-foyer' },
 ];
 
 function createInteriorGhost() {
@@ -657,9 +665,8 @@ function updateWindowGhost(delta) {
 export function getGhostFloor() {
     if (!interiorGhost || !interiorGhost.visible) return null;
     const y = interiorGhost.position.y;
-    if (y < -1) return -1;       // basement
     if (y < 3) return 0;         // ground
-    if (y < 7) return 1;         // upstairs
+    if (y < 6.5) return 1;      // second floor
     return 2;                     // attic
 }
 

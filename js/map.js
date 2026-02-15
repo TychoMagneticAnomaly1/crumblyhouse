@@ -26,8 +26,8 @@ let ghostAnimFrame = null;
 // ── Floor → room grouping ──
 
 const floorRooms = {
-    '0': ['grand-foyer', 'living-room', 'dining-room', 'hallway', 'kitchen', 'study', 'pantry'],
-    '1': ['upstairs-hallway', 'master-bedroom', 'childrens-room', 'guest-room', 'sewing-room', 'bathroom'],
+    '0': ['grand-foyer', 'living-room', 'drawing-room', 'kitchen', 'hallway', 'bathroom-ground', 'study', 'stairwell'],
+    '1': ['upstairs-hallway', 'music-room', 'sitting-room', 'bedroom', 'bathroom-upper'],
     '2': ['attic', 'attic-nook'],
 };
 
@@ -42,10 +42,10 @@ const BLUEPRINT_GRID = 'rgba(74, 158, 255, 0.04)';
 
 // ── Coordinate transform ──
 
-const WORLD_X_MIN = -15;
-const WORLD_X_MAX = 15;
-const WORLD_Z_MIN = -18;
-const WORLD_Z_MAX = 1;
+const WORLD_X_MIN = -14;
+const WORLD_X_MAX = 16;
+const WORLD_Z_MIN = -15;
+const WORLD_Z_MAX = 13;
 const WORLD_W = WORLD_X_MAX - WORLD_X_MIN;
 const WORLD_D = WORLD_Z_MAX - WORLD_Z_MIN;
 
