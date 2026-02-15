@@ -149,8 +149,8 @@ function createGhostSheet() {
     const positions = bodyGeo.attributes.position;
     body.userData.origPositions = new Float32Array(positions.array);
 
-    // Subtle point light — soft ambient glow around the ghost
-    const light = new THREE.PointLight(0x99ccff, 15.0, 20, 2.0);
+    // Prominent point light — visible glow that lights the ground around the ghost
+    const light = new THREE.PointLight(0x99ccff, 25.0, 30, 1.5);
     light.position.set(0, 1.4, 0);
     group.add(light);
 
@@ -171,7 +171,7 @@ function animateSheet(group, time) {
         const flicker = Math.sin(time * 3.2) * 0.15
             + Math.sin(time * 5.7 + 1.0) * 0.1
             + Math.sin(time * 1.1) * 0.08;
-        light.intensity = 15.0 + flicker * 8.0;
+        light.intensity = 25.0 + flicker * 12.0;
     }
 
     // Update ethereal shader time
@@ -209,27 +209,36 @@ function animateSheet(group, time) {
 
 let exteriorGhosts = [];
 let extTimes = [0, 0];
+let exteriorGhostsStarted = false; // don't walk until triggered
 
-const EXT_START_Z = 25; // start close — already on the walkway when camera arrives
+const EXT_START_Z_0 = 12;   // ~40 feet from house — ghost 1
+const EXT_START_Z_1 = 13.5; // ~5 feet further back — ghost 2 (staggered)
 const EXT_END_Z = 1;
-const EXT_CYCLE = 30; // slow float — ghosts drift toward the door
-const GHOST_SPACING = 2; // seconds — ghost 2 follows close behind
+const EXT_CYCLE = 22; // slow float — ghosts drift toward the door
 
 function createExteriorGhosts() {
     for (let i = 0; i < 2; i++) {
         const ghost = createGhostSheet();
-        ghost.position.set(i === 0 ? -0.5 : 0.5, 1.0, EXT_START_Z);
-        ghost.visible = true;
+        const startZ = i === 0 ? EXT_START_Z_0 : EXT_START_Z_1;
+        ghost.position.set(i === 0 ? -0.6 : 0.6, 1.0, startZ);
+        ghost.visible = false; // hidden until orbit triggers them
         exteriorGroup.add(ghost);
         exteriorGhosts.push(ghost);
     }
-    // Second ghost starts later in the cycle (staggered)
     extTimes[0] = 0;
-    extTimes[1] = -GHOST_SPACING;
+    extTimes[1] = 0;
+}
+
+// Called from flythrough.js a few seconds into orbit
+export function startExteriorGhosts() {
+    exteriorGhostsStarted = true;
+    extTimes[0] = 0;
+    extTimes[1] = 0;
 }
 
 function updateExteriorGhosts(delta) {
     if (exteriorGhosts.length === 0) return;
+    if (!exteriorGhostsStarted) return;
 
     const visible = exteriorGroup.visible;
     if (!visible) {
@@ -237,11 +246,13 @@ function updateExteriorGhosts(delta) {
         return;
     }
 
+    const startZValues = [EXT_START_Z_0, EXT_START_Z_1];
+
     for (let i = 0; i < exteriorGhosts.length; i++) {
         extTimes[i] += delta;
         const ghost = exteriorGhosts[i];
 
-        // Ghost hasn't started walking yet (staggered start)
+        // Ghost hasn't started walking yet
         if (extTimes[i] < 0) {
             ghost.visible = false;
             continue;
@@ -249,15 +260,16 @@ function updateExteriorGhosts(delta) {
 
         ghost.visible = true;
 
+        const startZ = startZValues[i];
         const cycleT = Math.min(extTimes[i] / EXT_CYCLE, 1.0);
 
         // Very slow ease — ghosts float gently, decelerating near the door
         const t = 1 - Math.pow(1 - cycleT, 3); // cubic ease-out — slow near end
 
-        const z = EXT_START_Z + (EXT_END_Z - EXT_START_Z) * t;
+        const z = startZ + (EXT_END_Z - startZ) * t;
 
         // Slow drift along the walkway — side by side
-        const sideOffset = i === 0 ? -0.5 : 0.5;
+        const sideOffset = i === 0 ? -0.6 : 0.6;
 
         ghost.position.z = z;
         ghost.position.x = sideOffset;
@@ -472,7 +484,7 @@ function setGhostOpacity(ghost, factor) {
         }
     }
     const light = ghost.userData.light;
-    if (light) light.intensity = factor * 15.0;
+    if (light) light.intensity = factor * 25.0;
 }
 
 // Lerp between two angles (handles wrapping)
@@ -571,6 +583,66 @@ export function triggerGhostDoorwayPass() {
     });
 }
 
+// ── Window Ghost ──
+// A third ghost that peers through an upstairs window during the intro.
+// Controlled by flythrough.js — shown briefly, then fades out.
+
+let windowGhost = null;
+let windowGhostTime = 0;
+let windowGhostFading = false;
+let windowGhostFadeT = 0;
+
+function createWindowGhost() {
+    windowGhost = createGhostSheet();
+    windowGhost.position.set(5, 6.5, 1);
+    windowGhost.rotation.y = 0; // facing outward (toward +z)
+    windowGhost.rotation.x = -0.1; // subtle lean forward
+    windowGhost.visible = false;
+
+    // Dimmer light than exterior ghosts
+    const light = windowGhost.userData.light;
+    if (light) light.intensity = 8.0;
+
+    exteriorGroup.add(windowGhost);
+}
+
+export function showWindowGhost() {
+    if (!windowGhost) return;
+    windowGhost.visible = true;
+    windowGhostFading = false;
+    windowGhostFadeT = 0;
+    windowGhostTime = 0;
+    setGhostOpacity(windowGhost, 0);
+}
+
+export function hideWindowGhost() {
+    if (!windowGhost) return;
+    windowGhostFading = true;
+    windowGhostFadeT = 0;
+}
+
+function updateWindowGhost(delta) {
+    if (!windowGhost || !windowGhost.visible) return;
+
+    windowGhostTime += delta;
+
+    // Fade in over 2s
+    if (!windowGhostFading) {
+        const fadeIn = Math.min(windowGhostTime / 2.0, 1.0);
+        setGhostOpacity(windowGhost, fadeIn * 0.6);
+    } else {
+        // Fade out over 2s
+        windowGhostFadeT += delta;
+        const fadeOut = Math.max(1.0 - windowGhostFadeT / 2.0, 0);
+        setGhostOpacity(windowGhost, fadeOut * 0.6);
+        if (fadeOut <= 0) {
+            windowGhost.visible = false;
+        }
+    }
+
+    animateSheet(windowGhost, windowGhostTime + 10); // offset for unique ripple
+}
+
 // ── Get Ghost Floor (for map) ──
 
 export function getGhostFloor() {
@@ -587,6 +659,7 @@ export function getGhostFloor() {
 export function initGhost() {
     createExteriorGhosts();
     createInteriorGhost();
+    createWindowGhost();
 }
 
 export function updateGhost(deltaTime) {
@@ -595,6 +668,7 @@ export function updateGhost(deltaTime) {
     if (!doorwayPassActive) {
         updateInteriorGhost(deltaTime);
     }
+    updateWindowGhost(deltaTime);
 }
 
 export function getGhostRoom() {

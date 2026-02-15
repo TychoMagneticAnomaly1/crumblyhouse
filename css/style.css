@@ -108,12 +108,9 @@ html, body {
 #vellum-paper {
     position: relative;
     padding: 10px 28px 14px;
-    background: linear-gradient(135deg, #d4c5a0, #e8dcc4 40%, #cbb990);
+    background: rgba(10, 10, 15, 0.75);
     border-radius: 2px;
-    box-shadow:
-        0 2px 8px rgba(60, 45, 20, 0.25),
-        inset 0 1px 0 rgba(255, 255, 255, 0.15),
-        inset 0 -1px 0 rgba(100, 80, 40, 0.1);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
     cursor: pointer;
     overflow: hidden;
     transition: transform 0.2s ease, box-shadow 0.2s ease;
@@ -121,65 +118,31 @@ html, body {
 
 #vellum-paper:hover {
     transform: scale(1.02);
-    box-shadow:
-        0 3px 12px rgba(60, 45, 20, 0.35),
-        inset 0 1px 0 rgba(255, 255, 255, 0.15),
-        inset 0 -1px 0 rgba(100, 80, 40, 0.1);
+    box-shadow: 0 3px 14px rgba(0, 0, 0, 0.4);
 }
 
-/* Paper grain texture */
-#vellum-paper::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
-    background-size: 100px 100px;
-    pointer-events: none;
-    border-radius: 2px;
-}
-
-/* Fold lines — subtle creases showing it's a folded map */
+/* Fold lines hidden */
 .vellum-fold {
-    position: absolute;
-    left: 8%;
-    right: 8%;
-    height: 1px;
-    background: rgba(139, 119, 80, 0.15);
-    pointer-events: none;
+    display: none;
 }
 
-.vellum-fold:first-child {
-    bottom: 33%;
-}
-
-.vellum-fold:nth-child(2) {
-    bottom: 66%;
-}
-
-/* Room name in elegant script */
+/* Room name — light text on dark */
 #vellum-room-name {
     position: relative;
-    font-family: 'Pinyon Script', cursive;
+    font-family: 'Playfair Display', serif;
     font-size: 1.4rem;
-    color: #3a2f20;
+    font-weight: 400;
+    letter-spacing: 0.06em;
+    color: #F6F1E7;
     text-align: center;
     white-space: nowrap;
     line-height: 1.3;
     z-index: 1;
 }
 
-/* Ink appearance — slightly warm brown */
+/* No underline decoration */
 #vellum-room-name::after {
-    content: '';
-    position: absolute;
-    bottom: -2px;
-    left: 15%;
-    right: 15%;
-    height: 1px;
-    background: linear-gradient(90deg, transparent, rgba(58, 47, 32, 0.15), transparent);
+    display: none;
 }
 
 /* ── Inventory Bar ── */
@@ -632,7 +595,7 @@ body.cursor-zoom-in {
     }
 
     #vellum-paper {
-        padding: 8px 22px 12px;
+        padding: 8px 20px 10px;
     }
 
     #reverse-fly-btn {

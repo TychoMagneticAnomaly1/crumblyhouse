@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { scene, camera } from './scene.js';
+import { scene, camera, houseGroup, furnitureGroup, exteriorGroup } from './scene.js';
 import { renderer, onResize, checkResize, setResizeCallback } from './renderer.js';
 import { buildExterior } from './exterior.js';
 import { buildHouseInterior } from './house.js';
@@ -10,9 +10,8 @@ import { initNavigation, updateLookAround, updateHotspots, getCameraYawPitch, se
 import { initMovement, updateMovement, isPlayerMoving } from './movement.js';
 import { rooms } from './data/rooms.js';
 import { createHalftoneComposer, resizeHalftone, renderHalftone, initRenderRefs, updateTiltShiftFocus } from './halftone.js';
-import { initGhost, updateGhost, getGhostPositionInRoom } from './ghost.js';
-// Flythrough disabled — direct FPV mode
-// import { startIntro, updateIntroSpin, stopIntroSpin, registerGhostDoorwayCallback, registerFlythroughLandCallback } from './flythrough.js';
+import { initGhost, updateGhost, getGhostPositionInRoom, triggerGhostDoorwayPass } from './ghost.js';
+import { startIntro, updateIntroSpin, isIntroComplete, canFlythrough, startFlythrough, registerGhostDoorwayCallback, registerFlythroughLandCallback } from './flythrough.js';
 import { initMap } from './map.js';
 import './ui.js';
 
@@ -31,16 +30,22 @@ export const gameState = {
 };
 
 // ── Fog ──
-// Pale desaturated haze — warmth comes from godrays, not the fog itself.
-// Near enough to wrap around rooms, far enough to see the house shape.
+// Pre-dawn: cool dark haze. Warms up as sunrise progresses.
 
-scene.fog = new THREE.Fog(0xc8c0b8, 8, 50);
+scene.fog = new THREE.Fog(0x3a3845, 10, 65);
 
 export function setFogExterior() {
-    scene.fog.color.setHex(0xc8c0b8);
-    scene.fog.near = 8;
-    scene.fog.far = 50;
-    scene.background.setHex(0xc8c0b8);
+    scene.fog.color.setHex(0x3a3845);
+    scene.fog.near = 10;
+    scene.fog.far = 65;
+}
+
+// Animate fog color with sunrise progress (0=pre-dawn, 1=sunrise)
+const _preDawnFog = new THREE.Color(0x3a3845);
+const _sunriseFog = new THREE.Color(0xc8b898);
+export function setFogSunrise(t) {
+    const c = _preDawnFog.clone().lerp(_sunriseFog, t);
+    scene.fog.color.copy(c);
 }
 
 export function setFogInterior() {
@@ -48,7 +53,7 @@ export function setFogInterior() {
     scene.fog.color.setHex(0x1a1510);
     scene.fog.near = 8;
     scene.fog.far = 35;
-    scene.background.setHex(0x1a1510);
+    // Sky sphere is behind walls — fog color handles the background
 }
 
 // ── Build the world ──
@@ -175,6 +180,9 @@ function animate(time) {
     // Update particles (grass sway, leaves, dust)
     updateParticles(timeS);
 
+    // Intro orbit (before user taps to enter)
+    updateIntroSpin();
+
     // Arrow key / drag look-around
     updateLookAround();
 
@@ -205,20 +213,10 @@ async function init() {
 
     await buildWorld();
 
-    // Start directly at the foyer — FPV mode, no flythrough
-    camera.position.set(1, 1.6, 8);
-    camera.lookAt(1, 1.6, 0);
-    gameState.currentNode = 'foyer-entry';
-    gameState.currentRoom = 'grand-foyer';
-    gameState.inputEnabled = true;
-    gameState.isTransitioning = false;
-
-    // Sync FPV yaw/pitch from the camera's current lookAt direction
-    syncLookFromCamera();
-
-    if (!gameState.discoveredRooms.includes('grand-foyer')) {
-        gameState.discoveredRooms.push('grand-foyer');
-    }
+    // Camera starts at scene.js default: (0, 12, 80) looking at (0, 3, 0)
+    // Input disabled until flythrough completes
+    gameState.inputEnabled = false;
+    gameState.isTransitioning = true;
 
     // Initialize halftone post-processing with godrays
     createHalftoneComposer(renderer, scene, camera);
@@ -235,13 +233,23 @@ async function init() {
     // Initialize navigation (hotspots, click detection, transitions)
     initNavigation();
 
+    // Keep everything visible — the GLTF model is a single scene object,
+    // and toggling group visibility only affects the procedural fallback.
+    houseGroup.visible = true;
+    furnitureGroup.visible = true;
+    exteriorGroup.visible = true;
+
+    // Hide vellum title during intro — initNavigation shows it by default
+    const vellumTitle = document.getElementById('vellum-title');
+    if (vellumTitle) vellumTitle.classList.remove('visible');
+
     // Initialize FPV movement (WASD walking with collision)
     initMovement();
 
     // Initialize map overlay (floor selector, room tap, ghost dot)
     initMap();
 
-    // Hide loading screen + title overlay
+    // Hide loading screen — intro begins
     const loadingEl = document.getElementById('loading');
     if (loadingEl) {
         setTimeout(() => {
@@ -249,8 +257,29 @@ async function init() {
             setTimeout(() => loadingEl.remove(), 1000);
         }, 800);
     }
-    const titleOverlay = document.getElementById('title-overlay');
-    if (titleOverlay) titleOverlay.style.display = 'none';
+
+    // Register flythrough callbacks
+    registerFlythroughLandCallback(() => {
+        syncLookFromCamera();
+    });
+
+    registerGhostDoorwayCallback(() => {
+        triggerGhostDoorwayPass();
+    });
+
+    // Start cinematic intro
+    startIntro();
+
+    // Click/tap to enter — triggers entry sequence once intro orbit begins
+    const handleEnterClick = () => {
+        if (isIntroComplete() && canFlythrough()) {
+            startFlythrough();
+            document.removeEventListener('click', handleEnterClick);
+            document.removeEventListener('touchend', handleEnterClick);
+        }
+    };
+    document.addEventListener('click', handleEnterClick);
+    document.addEventListener('touchend', handleEnterClick);
 
     // Start game loop
     requestAnimationFrame(animate);

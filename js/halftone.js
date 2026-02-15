@@ -129,13 +129,13 @@ export function createHalftoneComposer(renderer, sceneRef, cameraRef) {
     // 4. Godrays pass — on top so light shafts overlay cleanly
     try {
         const godraysPass = new GodraysPass(sunLight, cameraRef, {
-            density: 1 / 16,           // Denser ray samples — more light fills the room
-            maxDensity: 1.0,           // Full accumulated brightness — bold beams
-            edgeStrength: 3,           // Strong edge detection for sharp rays
-            edgeRadius: 3,             // Wider edge detection radius
-            distanceAttenuation: 0.8,  // Slower falloff — rays reach deep into rooms
-            color: new THREE.Color(0xffeebb), // Warm golden sunrise — slightly brighter
-            raymarchSteps: 100,        // More steps — smoother, more defined shafts
+            density: 1 / 16,           // Moderate density — visible but not overpowering
+            maxDensity: 0.5,           // Capped brightness — natural not blown out
+            edgeStrength: 6,           // Strong edge detection — house silhouette blocks rays cleanly
+            edgeRadius: 3,             // Tight edge — sharp shadow boundary from house
+            distanceAttenuation: 1.0,  // Natural falloff — rays fade with distance
+            color: new THREE.Color(0xffe0aa), // Warm natural sunset gold
+            raymarchSteps: 60,         // Fewer steps — softer, more natural shafts
             blur: true,                // Soft blur for natural look
             gammaCorrection: true,     // sRGB output
         });
