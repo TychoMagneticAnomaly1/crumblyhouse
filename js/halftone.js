@@ -1,14 +1,11 @@
-// ── Post-Processing & Flashlight ──
-// Sunset exterior with bloom/tilt-shift DOF. Dark ethereal interior with flashlight.
-// Post-processing: bloom, tilt-shift DOF, vignette, film grain.
+// ── Post-Processing: Godrays & Flashlight ──
+// Uses pmndrs postprocessing + three-good-godrays for volumetric light shafts.
+// Sunrise light shines through mansion windows creating atmospheric interior godrays.
 
 import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { scene, camera } from './scene.js';
+import { EffectComposer, RenderPass, EffectPass, TiltShiftEffect, NoiseEffect, BlendFunction } from 'postprocessing';
+import { GodraysPass } from 'three-good-godrays';
+import { scene, camera, sunLight } from './scene.js';
 
 // ── 3D Flashlight (spotlight attached to camera) ──
 
@@ -21,11 +18,10 @@ let _renderer = null;
 let _scene = null;
 let _camera = null;
 let composer = null;
-let tiltShiftPass = null;
-let desatPass = null;
+let _tiltShift = null; // stored for dynamic focus offset
 
 function createFlashlight() {
-    // Bright wide spotlight — floods the room, makes dust motes glint
+    // Bright wide spotlight — floods the room
     flashlightSpot = new THREE.SpotLight(0xffe0b0, 18.0, 60, Math.PI / 2.0, 0.25, 0.5);
     flashlightSpot.castShadow = false;
     flashlightSpot.visible = false;
@@ -49,25 +45,6 @@ export function setFlashlight(intensity) {
     flashlightActive = intensity > 0.5;
     flashlightSpot.visible = flashlightActive;
     ambientInterior.visible = flashlightActive;
-
-    // Adjust tilt-shift and desaturation for interior vs exterior
-    if (tiltShiftPass) {
-        if (flashlightActive) {
-            // Interior: narrower focus band, stronger blur — focus on items nearby
-            tiltShiftPass.uniforms.focusCenter.value = 0.5;
-            tiltShiftPass.uniforms.focusWidth.value = 0.15;
-            tiltShiftPass.uniforms.blurAmount.value = 3.0;
-        } else {
-            // Exterior: tilt-shift miniature look — focus on the house
-            tiltShiftPass.uniforms.focusCenter.value = 0.45;
-            tiltShiftPass.uniforms.focusWidth.value = 0.2;
-            tiltShiftPass.uniforms.blurAmount.value = 4.0;
-        }
-    }
-    if (desatPass) {
-        // Interior slightly desaturated for smoky feel, exterior full color
-        desatPass.uniforms.amount.value = flashlightActive ? 0.35 : 0.0;
-    }
 }
 
 // Gradually fade the flashlight up from darkness — called when entering the house
@@ -80,16 +57,6 @@ export function fadeFlashlightUp(duration = 2.0) {
     ambientInterior.visible = true;
     ambientInterior.intensity = 0;
     flashlightActive = true;
-
-    // Set interior tilt-shift and desaturation
-    if (tiltShiftPass) {
-        tiltShiftPass.uniforms.focusCenter.value = 0.5;
-        tiltShiftPass.uniforms.focusWidth.value = 0.15;
-        tiltShiftPass.uniforms.blurAmount.value = 3.0;
-    }
-    if (desatPass) {
-        desatPass.uniforms.amount.value = 0.35;
-    }
 
     // Animate intensity from 0 to target values
     const proxy = { spotIntensity: 0, ambientIntensity: 0 };
@@ -117,215 +84,77 @@ export function updateFlashlight() {
     flashlightTarget.position.copy(camera.position).add(dir.multiplyScalar(10));
 }
 
-// ── Tilt-Shift Shader ──
-// Blurs top and bottom of frame, keeping a horizontal band in focus
-// Creates the classic miniature / toy-camera effect
-
-const TiltShiftShader = {
-    uniforms: {
-        tDiffuse: { value: null },
-        resolution: { value: new THREE.Vector2(window.innerWidth, window.innerHeight) },
-        focusCenter: { value: 0.45 },  // vertical center of focus band (0=top, 1=bottom)
-        focusWidth: { value: 0.2 },    // width of the sharp band
-        blurAmount: { value: 4.0 },    // max blur radius in pixels
-    },
-    vertexShader: `
-        varying vec2 vUv;
-        void main() {
-            vUv = uv;
-            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-    `,
-    fragmentShader: `
-        uniform sampler2D tDiffuse;
-        uniform vec2 resolution;
-        uniform float focusCenter;
-        uniform float focusWidth;
-        uniform float blurAmount;
-        varying vec2 vUv;
-
-        void main() {
-            // Distance from focus band center
-            float dist = abs(vUv.y - focusCenter);
-            float edge = focusWidth * 0.5;
-            // Smooth ramp from 0 (in-focus) to 1 (max blur) outside the band
-            float blur = smoothstep(edge, edge + 0.25, dist);
-            float radius = blur * blurAmount;
-
-            if (radius < 0.5) {
-                gl_FragColor = texture2D(tDiffuse, vUv);
-                return;
-            }
-
-            // 13-tap blur along both axes for soft bokeh-like result
-            vec2 texel = 1.0 / resolution;
-            vec4 sum = vec4(0.0);
-            float total = 0.0;
-
-            for (float i = -6.0; i <= 6.0; i += 1.0) {
-                float weight = 1.0 - abs(i) / 7.0;
-                // Horizontal + vertical for rounder bokeh
-                vec2 offsetH = vec2(i * texel.x * radius, 0.0);
-                vec2 offsetV = vec2(0.0, i * texel.y * radius);
-                sum += texture2D(tDiffuse, vUv + offsetH) * weight;
-                sum += texture2D(tDiffuse, vUv + offsetV) * weight;
-                total += weight * 2.0;
-            }
-
-            gl_FragColor = sum / total;
-        }
-    `,
-};
-
-// ── Vignette Shader ──
-
-const VignetteShader = {
-    uniforms: {
-        tDiffuse: { value: null },
-        darkness: { value: 0.8 },
-        offset: { value: 0.95 },
-    },
-    vertexShader: `
-        varying vec2 vUv;
-        void main() {
-            vUv = uv;
-            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-    `,
-    fragmentShader: `
-        uniform sampler2D tDiffuse;
-        uniform float darkness;
-        uniform float offset;
-        varying vec2 vUv;
-
-        void main() {
-            vec4 texel = texture2D(tDiffuse, vUv);
-            vec2 uv = (vUv - vec2(0.5)) * vec2(offset);
-            float vig = 1.0 - dot(uv, uv);
-            vig = pow(clamp(vig, 0.0, 1.0), darkness);
-            texel.rgb *= vig;
-            gl_FragColor = texel;
-        }
-    `,
-};
-
-// ── Desaturation Shader ──
-// Reduces color saturation — used for interior to match the desaturated exterior feel
-
-const DesatShader = {
-    uniforms: {
-        tDiffuse: { value: null },
-        amount: { value: 0.0 }, // 0 = full color, 1 = fully desaturated
-    },
-    vertexShader: `
-        varying vec2 vUv;
-        void main() {
-            vUv = uv;
-            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-    `,
-    fragmentShader: `
-        uniform sampler2D tDiffuse;
-        uniform float amount;
-        varying vec2 vUv;
-
-        void main() {
-            vec4 texel = texture2D(tDiffuse, vUv);
-            float grey = dot(texel.rgb, vec3(0.299, 0.587, 0.114));
-            texel.rgb = mix(texel.rgb, vec3(grey), amount);
-            gl_FragColor = texel;
-        }
-    `,
-};
-
-// ── Film Grain Shader ──
-
-const FilmGrainShader = {
-    uniforms: {
-        tDiffuse: { value: null },
-        time: { value: 0 },
-        intensity: { value: 0.15 },
-    },
-    vertexShader: `
-        varying vec2 vUv;
-        void main() {
-            vUv = uv;
-            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-    `,
-    fragmentShader: `
-        uniform sampler2D tDiffuse;
-        uniform float time;
-        uniform float intensity;
-        varying vec2 vUv;
-
-        float rand(vec2 co) {
-            return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453);
-        }
-
-        void main() {
-            vec4 texel = texture2D(tDiffuse, vUv);
-            float noise = rand(vUv + vec2(time, 0.0)) * 2.0 - 1.0;
-            // Overlay blend — darkens darks, lightens lights (like film grain)
-            vec3 grain = vec3(noise * 0.5 + 0.5);
-            vec3 result;
-            result.r = texel.r < 0.5 ? 2.0 * texel.r * grain.r : 1.0 - 2.0 * (1.0 - texel.r) * (1.0 - grain.r);
-            result.g = texel.g < 0.5 ? 2.0 * texel.g * grain.g : 1.0 - 2.0 * (1.0 - texel.g) * (1.0 - grain.g);
-            result.b = texel.b < 0.5 ? 2.0 * texel.b * grain.b : 1.0 - 2.0 * (1.0 - texel.b) * (1.0 - grain.b);
-            gl_FragColor = vec4(mix(texel.rgb, result, intensity), texel.a);
-        }
-    `,
-};
-
-// ── Create Post-Processing Composer ──
+// ── Create Post-Processing Composer with Godrays ──
 
 export function createHalftoneComposer(renderer, sceneRef, cameraRef) {
-    composer = new EffectComposer(renderer);
+    // pmndrs EffectComposer — requires HalfFloatType for godrays HDR
+    composer = new EffectComposer(renderer, {
+        frameBufferType: THREE.HalfFloatType,
+    });
 
-    // 1. Base render
+    // 1. Base render pass
     const renderPass = new RenderPass(sceneRef, cameraRef);
     composer.addPass(renderPass);
 
-    // 2. Bloom — sun glow spread + ethereal ghost glow
-    const bloomPass = new UnrealBloomPass(
-        new THREE.Vector2(window.innerWidth, window.innerHeight),
-        1.0,    // strength — sun core spreads naturally
-        1.0,    // radius — soft spread
-        0.5     // threshold — catches sun mid glow layer
-    );
-    composer.addPass(bloomPass);
+    // 2. Tilt shift — soft blur at top and bottom edges, sharp band in the middle
+    //    The offset is updated each frame based on camera pitch so focus follows gaze.
+    try {
+        _tiltShift = new TiltShiftEffect({
+            offset: 0.0,           // Updated dynamically based on camera pitch
+            rotation: 0.0,         // Horizontal blur band
+            focusArea: 0.25,       // Narrow sharp zone — more blur territory
+            feather: 0.5,          // Wide soft transition into blur
+            blur: 0.7,             // Strong blur — dreamy atmosphere
+            kernelSize: 3,         // Larger kernel — smoother blur
+        });
+        composer.addPass(new EffectPass(cameraRef, _tiltShift));
+        console.log('Tilt shift added — miniature lens effect (dynamic focus)');
+    } catch (err) {
+        console.warn('Tilt shift failed to initialize:', err.message);
+    }
 
-    // 3. Desaturation — muted palette for smoky, ethereal feel
-    desatPass = new ShaderPass(DesatShader);
-    desatPass.uniforms.amount.value = 0.0; // exterior starts full color
-    composer.addPass(desatPass);
+    // 3. Film grain — subtle organic noise overlay
+    try {
+        const grain = new NoiseEffect({
+            blendFunction: BlendFunction.SOFT_LIGHT,
+            premultiply: true,
+        });
+        grain.blendMode.opacity.value = 0.2; // Very subtle — texture not crunch
+        composer.addPass(new EffectPass(cameraRef, grain));
+        console.log('Film grain added — organic noise');
+    } catch (err) {
+        console.warn('Film grain failed to initialize:', err.message);
+    }
 
-    // 4. Tilt-shift DOF — miniature look for exterior, shallow focus for interior
-    tiltShiftPass = new ShaderPass(TiltShiftShader);
-    tiltShiftPass.uniforms.resolution.value.set(window.innerWidth, window.innerHeight);
-    composer.addPass(tiltShiftPass);
-
-    // 4. Vignette — dark edges for atmospheric framing
-    const vignettePass = new ShaderPass(VignetteShader);
-    composer.addPass(vignettePass);
-
-    // 5. Film grain — haunted texture
-    const grainPass = new ShaderPass(FilmGrainShader);
-    composer.addPass(grainPass);
-
-    // 6. Output pass (required for correct tone mapping)
-    const outputPass = new OutputPass();
-    composer.addPass(outputPass);
+    // 4. Godrays pass — on top so light shafts overlay cleanly
+    try {
+        const godraysPass = new GodraysPass(sunLight, cameraRef, {
+            density: 1 / 16,           // Denser ray samples — more light fills the room
+            maxDensity: 1.0,           // Full accumulated brightness — bold beams
+            edgeStrength: 3,           // Strong edge detection for sharp rays
+            edgeRadius: 3,             // Wider edge detection radius
+            distanceAttenuation: 0.8,  // Slower falloff — rays reach deep into rooms
+            color: new THREE.Color(0xffeebb), // Warm golden sunrise — slightly brighter
+            raymarchSteps: 100,        // More steps — smoother, more defined shafts
+            blur: true,                // Soft blur for natural look
+            gammaCorrection: true,     // sRGB output
+        });
+        composer.addPass(godraysPass);
+        console.log('Godrays pass added on top — volumetric sunrise light shafts');
+    } catch (err) {
+        console.warn('Godrays failed to initialize:', err.message);
+    }
 
     return composer;
 }
 
-export function resizeHalftone(renderer) {
+export function resizeHalftone(w, h) {
     if (composer) {
-        composer.setSize(window.innerWidth, window.innerHeight);
-    }
-    if (tiltShiftPass) {
-        tiltShiftPass.uniforms.resolution.value.set(window.innerWidth, window.innerHeight);
+        if (w === undefined || h === undefined) {
+            w = window.innerWidth;
+            h = window.innerHeight;
+        }
+        composer.setSize(w, h);
     }
 }
 
@@ -335,13 +164,19 @@ export function initRenderRefs(renderer, sceneRef, cameraRef) {
     _camera = cameraRef;
 }
 
+// Update tilt shift focus based on camera pitch — sharp band follows gaze
+export function updateTiltShiftFocus(pitch) {
+    if (!_tiltShift) return;
+    // pitch ranges from about -PI/2.5 (looking down) to +PI/2.5 (looking up)
+    // Map to offset: looking down → positive offset (focus band moves down),
+    // looking up → negative offset (focus band moves up)
+    // Clamp to [-0.4, 0.4] so it doesn't go off-screen
+    const offset = Math.max(-0.4, Math.min(0.4, -pitch * 0.5));
+    _tiltShift.offset = offset;
+}
+
 export function renderHalftone() {
     if (composer) {
-        // Update film grain time
-        const grainPass = composer.passes.find(p => p.uniforms?.time);
-        if (grainPass) {
-            grainPass.uniforms.time.value = performance.now() * 0.001;
-        }
         composer.render();
     } else if (_renderer && _scene && _camera) {
         _renderer.render(_scene, _camera);

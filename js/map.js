@@ -2,11 +2,10 @@
 // Full overhead parchment map of Crumbly House.
 // Tap a room to fly there. Ghost dot wanders. Floor selector as house cross-section.
 
-import { rooms } from './data/rooms.js';
+import { rooms, roomEntryNodes } from './data/rooms.js';
 import { gameState } from './main.js';
 import { getGhostWorldPosition, getGhostFloor } from './ghost.js';
-import { flyToRoom } from './flythrough.js';
-import { startReverseFlythrough, canReverseFlythrough } from './flythrough.js';
+import { transitionToNode } from './navigation.js';
 import { hideRoomMenu, showRoomMenu, registerMapOpener } from './ui.js';
 
 // ── DOM refs ──
@@ -345,10 +344,11 @@ function onCanvasClick(e) {
         const b = room.bounds;
         if (wx >= b.x && wx <= b.x + b.width &&
             wz <= b.z && wz >= b.z - b.depth) {
-            // Hit! Close map and fly to room
+            // Hit! Close map and transition to room
             closeMap();
             if (roomId !== gameState.currentRoom) {
-                flyToRoom(roomId);
+                const entryNode = roomEntryNodes[roomId];
+                if (entryNode) transitionToNode(entryNode);
             }
             return;
         }
@@ -359,9 +359,7 @@ function onCanvasClick(e) {
 
 function onGoOutside() {
     closeMap();
-    if (canReverseFlythrough()) {
-        startReverseFlythrough();
-    }
+    // Reserved for future use — FPV mode only for now
 }
 
 // ── Open / Close ──

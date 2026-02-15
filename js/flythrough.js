@@ -11,7 +11,7 @@
 
 import * as THREE from 'three';
 import { camera, houseGroup, furnitureGroup, exteriorGroup } from './scene.js';
-import { gameState, setFogInterior, setFogExterior } from './main.js';
+import { gameState } from './main.js';
 import { showRoomName, showDescription, hideDescription, hideRoomName, showRoomMenu, hideRoomMenu, refreshRoomMenu } from './ui.js';
 import { setFlashlight, fadeFlashlightUp } from './halftone.js';
 import { cameraNodes } from './data/nodes.js';
@@ -253,8 +253,7 @@ function buildTimeline() {
                 }
                 if (wp.event === 'enterHouse') {
                     exteriorGroup.visible = false;
-                    setFogInterior();
-                    fadeFlashlightUp(2.0);
+                    // Fog stays the same — same atmosphere inside and outside
                     showRoomMenu();
                 }
                 if (wp.event === 'ghostDoorway') {
@@ -343,7 +342,7 @@ function buildWindowExitTimeline() {
             // Switch to exterior view as we pass through the window
             exteriorGroup.visible = true;
             setFlashlight(0);
-            setFogExterior();
+            // Fog stays the same — same atmosphere inside and outside
         },
     });
 

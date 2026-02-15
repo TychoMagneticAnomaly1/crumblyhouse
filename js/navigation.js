@@ -1,11 +1,9 @@
 import * as THREE from 'three';
-import { camera, hotspotGroup, interactableGroup, exteriorGroup, houseGroup, furnitureGroup } from './scene.js';
+import { scene, camera, hotspotGroup, interactableGroup, exteriorGroup, houseGroup, furnitureGroup } from './scene.js';
 import { cameraNodes } from './data/nodes.js';
 import { rooms } from './data/rooms.js';
-import { gameState, setFogExterior, setFogInterior } from './main.js';
+import { gameState } from './main.js';
 import { showRoomName, showDescription, showRoomMenu, hideRoomMenu, refreshRoomMenu, registerRoomSelectCallback, registerGoOutsideCallback } from './ui.js';
-import { startFlythrough, canFlythrough, isFlyingThrough, startReverseFlythrough, canReverseFlythrough, stopIntroSpin, isSpinning } from './flythrough.js';
-import { setFlashlight } from './halftone.js';
 
 const gsap = window.gsap;
 
@@ -72,15 +70,7 @@ function updateGroupVisibility(isInside) {
     houseGroup.visible = isInside;
     furnitureGroup.visible = isInside;
     exteriorGroup.visible = !isInside;
-
-    // Adjust fog for interior vs exterior scale
-    if (isInside) {
-        setFogInterior();
-        setFlashlight(1);
-    } else {
-        setFogExterior();
-        setFlashlight(0);
-    }
+    // Fog stays the same — same atmosphere everywhere
 }
 
 // ── Hotspot hitboxes — invisible click areas, no visible spheres ──
@@ -134,6 +124,20 @@ export function updateVisibleHotspots() {
 
 // No-op — no visible spheres to animate
 export function updateHotspots(time) {}
+
+// ── Inspect state — camera close-up on paintings, notes, objects ──
+
+let inspectState = null; // { returnPos, returnYaw, returnPitch, objectName }
+
+export function isInspecting() {
+    return inspectState !== null;
+}
+
+// Are arrow keys currently being pressed? (used to override ghost camera pull)
+export function isUserLooking() {
+    return keysDown.has('ArrowLeft') || keysDown.has('ArrowRight') ||
+           keysDown.has('ArrowUp') || keysDown.has('ArrowDown');
+}
 
 // ── Door state ──
 
@@ -269,12 +273,10 @@ export function transitionToNode(nodeId) {
 function handleTap(clientX, clientY) {
     if (!gameState.inputEnabled) return;
     if (gameState.isTransitioning) return;
-    if (isFlyingThrough()) return;
 
-    // Any tap from the exterior starts the fly-through into the house
-    const currentNodeData = cameraNodes[gameState.currentNode];
-    if (canFlythrough() && currentNodeData && !currentNodeData.room) {
-        startFlythrough();
+    // If inspecting an object, any tap returns to previous position
+    if (inspectState) {
+        returnFromInspect();
         return;
     }
 
@@ -289,6 +291,22 @@ function handleTap(clientX, clientY) {
         const hit = interactableHits[0].object;
         handleInteractableClick(hit);
         return;
+    }
+
+    // 1b. Check furniture objects for interactable items (paintings, notes, keys)
+    // Most interactables are in furnitureGroup, not interactableGroup
+    if (gameState.currentRoom) {
+        const furnitureHits = raycaster.intersectObjects(furnitureGroup.children, true);
+        for (const hit of furnitureHits) {
+            let obj = hit.object;
+            while (obj && obj !== furnitureGroup) {
+                if (obj.userData?.type && ['photo', 'note', 'key'].includes(obj.userData.type)) {
+                    handleInteractableClick(obj);
+                    return;
+                }
+                obj = obj.parent;
+            }
+        }
     }
 
     // 2. Check front door
@@ -311,41 +329,134 @@ function handleTap(clientX, clientY) {
         }
     }
 
-    // 4. Click on world geometry — find nearest camera node to the hit point
+    // 4. Click on world geometry — check for stairs first, then walk toward point
     if (gameState.currentRoom) {
-        const worldHits = raycaster.intersectObjects(
-            [...houseGroup.children, ...furnitureGroup.children], true
-        );
+        // Raycast against visible mesh objects (skip lights, cameras, groups, particles)
+        const meshTargets = [];
+        scene.traverse((obj) => {
+            if (obj.isMesh && obj.visible) {
+                meshTargets.push(obj);
+            }
+        });
+        const worldHits = raycaster.intersectObjects(meshTargets, false);
         if (worldHits.length > 0) {
             const hitPoint = worldHits[0].point;
-            navigateToNearestNode(hitPoint);
+            console.log(`Tap hit: (${hitPoint.x.toFixed(1)}, ${hitPoint.y.toFixed(1)}, ${hitPoint.z.toFixed(1)}) obj=${worldHits[0].object.name || 'unnamed'} player=(${camera.position.x.toFixed(1)}, ${camera.position.y.toFixed(1)}, ${camera.position.z.toFixed(1)})`);
+
+            // Check if the hit point is on a staircase — trigger floor transition
+            const stairTarget = getStairTransition(hitPoint);
+            if (stairTarget) {
+                console.log(`Stair transition → ${stairTarget}`);
+                transitionToNode(stairTarget);
+                return;
+            }
+
+            // Otherwise walk toward the tapped point
+            console.log('Walking toward point');
+            walkTowardPoint(hitPoint);
         }
     }
 }
 
-// ── Navigate to nearest camera node from a clicked world point ──
+// ── Staircase tap detection ──
+// Instead of fixed XZ zones (which don't match GLTF geometry), detect stairs by:
+// 1. The hit point is significantly above or below the player's eye level
+// 2. The player is in a room that connects to stairs
+// 3. Map the current room to the appropriate stair transition target
 
-function navigateToNearestNode(hitPoint) {
-    let nearestNodeId = null;
-    let nearestDist = Infinity;
+// Room → stair transition mapping
+// For each room near stairs, defines what happens when the player taps "up" or "down"
+const roomStairTargets = {
+    // Ground floor — tapping up on grand staircase goes to upstairs landing
+    'grand-foyer': { upTarget: 'upstairs-landing', downTarget: null },
+    // Upstairs — tapping down goes to foyer, tapping up (attic stairs) goes to attic
+    'upstairs-hallway': { upTarget: 'attic-entry', downTarget: 'foyer-entry' },
+    // Hallway — tapping down goes to basement
+    'hallway': { upTarget: null, downTarget: 'basement-entry' },
+    // Basement — tapping up goes to hallway
+    'basement': { upTarget: 'hallway-end', downTarget: null },
+    // Attic — tapping down goes to upstairs
+    'attic': { upTarget: null, downTarget: 'upstairs-landing' },
+};
 
-    for (const [nodeId, node] of Object.entries(cameraNodes)) {
-        if (!node.room) continue; // Skip exterior nodes
+function getStairTransition(hitPoint) {
+    const playerY = camera.position.y;
+    const hitY = hitPoint.y;
+    const yDiff = hitY - playerY;
 
-        const dist = new THREE.Vector3(
-            node.position.x, node.position.y, node.position.z
-        ).distanceTo(hitPoint);
+    // The hit must be significantly above or below the camera to count as stairs
+    // A hit 1+ units above means the player tapped something elevated (stairs going up)
+    // A hit 2+ units below means the player tapped something below (stairs going down)
+    const currentRoom = gameState.currentRoom;
+    if (!currentRoom) return null;
 
-        if (dist < nearestDist) {
-            nearestDist = dist;
-            nearestNodeId = nodeId;
-        }
+    const targets = roomStairTargets[currentRoom];
+    if (!targets) return null;
+
+    if (yDiff > 1.0 && targets.upTarget) {
+        // Tapped something above — go upstairs
+        return targets.upTarget;
+    }
+    if (yDiff < -2.0 && targets.downTarget) {
+        // Tapped something below — go downstairs
+        return targets.downTarget;
     }
 
-    // Only navigate if reasonably close (within 6 units)
-    if (nearestNodeId && nearestDist < 6 && nearestNodeId !== gameState.currentNode) {
-        transitionToNode(nearestNodeId);
+    return null;
+}
+
+// ── Walk toward tapped point — smooth GSAP camera slide ──
+
+function walkTowardPoint(hitPoint) {
+    if (gameState.isTransitioning) return;
+
+    // Calculate direction from camera to hit point (XZ only)
+    const dx = hitPoint.x - camera.position.x;
+    const dz = hitPoint.z - camera.position.z;
+    const dist = Math.sqrt(dx * dx + dz * dz);
+
+    if (dist < 0.5) return; // Too close, don't move
+
+    // Walk up to 3 units toward the point (or less if closer)
+    const walkDist = Math.min(dist - 0.3, 3.0);
+    const nx = dx / dist;
+    const nz = dz / dist;
+
+    let targetX = camera.position.x + nx * walkDist;
+    let targetZ = camera.position.z + nz * walkDist;
+
+    // Soft-clamp to room bounds — keeps player inside but allows doorway passage
+    const currentRoom = rooms[gameState.currentRoom];
+    if (currentRoom) {
+        const b = currentRoom.bounds;
+        const margin = 0.5;
+        targetX = Math.max(b.x + margin, Math.min(b.x + b.width - margin, targetX));
+        targetZ = Math.max(b.z - b.depth + margin, Math.min(b.z - margin, targetZ));
     }
+
+    // Calculate actual walk distance after clamping
+    const actualDx = targetX - camera.position.x;
+    const actualDz = targetZ - camera.position.z;
+    const actualDist = Math.sqrt(actualDx * actualDx + actualDz * actualDz);
+    if (actualDist < 0.2) return; // Barely any movement after clamping
+
+    gameState.isTransitioning = true;
+
+    const proxy = { x: camera.position.x, z: camera.position.z };
+
+    gsap.to(proxy, {
+        x: targetX,
+        z: targetZ,
+        duration: Math.max(0.4, actualDist * 0.3), // Speed: ~3 units/sec, min 0.4s
+        ease: 'power2.inOut',
+        onUpdate: () => {
+            camera.position.x = proxy.x;
+            camera.position.z = proxy.z;
+        },
+        onComplete: () => {
+            gameState.isTransitioning = false;
+        },
+    });
 }
 
 // ── Apply drag/inertia delta to the view ──
@@ -376,10 +487,9 @@ function onPointerDown(event) {
     touch.lastX = event.clientX;
     touch.lastY = event.clientY;
     touch.moved = false;
-    // Stop inertia and orbit spin when starting a new drag
+    // Stop inertia when starting a new drag
     velocity.x = 0;
     velocity.y = 0;
-    if (isSpinning()) stopIntroSpin();
 }
 
 // ── Pointer Move — drag to rotate ──
@@ -445,6 +555,155 @@ function handleInteractableClick(object) {
         if (target.userData?.type) break;
         target = target.parent;
     }
+    if (!target) return;
+
+    const type = target.userData.type;
+
+    if (type === 'photo' || type === 'note') {
+        inspectObject(target);
+    } else if (type === 'key') {
+        pickUpKey(target);
+    }
+}
+
+// ── Inspect Object — cinematic close-up ──
+// Moves camera 1.5 units from the object, facing it. Tap again or Escape to return.
+
+function inspectObject(object) {
+    if (gameState.isTransitioning) return;
+    if (inspectState) {
+        returnFromInspect();
+        return;
+    }
+
+    // Save return position + orientation
+    inspectState = {
+        returnPos: camera.position.clone(),
+        returnYaw: lookOffset.x,
+        returnPitch: lookOffset.y,
+        objectName: object.name,
+    };
+
+    // Get object world position
+    const objectWorldPos = new THREE.Vector3();
+    object.getWorldPosition(objectWorldPos);
+
+    // Calculate inspect camera position — offset toward camera from the object
+    const toCamera = camera.position.clone().sub(objectWorldPos);
+    toCamera.y = 0; // Keep horizontal
+    toCamera.normalize();
+
+    // Position 1.5 units from the object, at object height
+    const inspectPos = objectWorldPos.clone().add(toCamera.multiplyScalar(1.5));
+    inspectPos.y = objectWorldPos.y; // Match object height
+
+    // Animate camera to inspect position
+    gameState.isTransitioning = true;
+    gameState.inputEnabled = false;
+
+    const currentLook = new THREE.Vector3();
+    camera.getWorldDirection(currentLook);
+    currentLook.multiplyScalar(5).add(camera.position);
+
+    const proxy = {
+        px: camera.position.x, py: camera.position.y, pz: camera.position.z,
+        lx: currentLook.x, ly: currentLook.y, lz: currentLook.z,
+    };
+
+    gsap.to(proxy, {
+        px: inspectPos.x, py: inspectPos.y, pz: inspectPos.z,
+        lx: objectWorldPos.x, ly: objectWorldPos.y, lz: objectWorldPos.z,
+        duration: 1.2,
+        ease: 'power2.inOut',
+        onUpdate: () => {
+            camera.position.set(proxy.px, proxy.py, proxy.pz);
+            camera.lookAt(proxy.lx, proxy.ly, proxy.lz);
+        },
+        onComplete: () => {
+            gameState.isTransitioning = false;
+            gameState.inputEnabled = true;
+
+            // Sync yaw/pitch
+            const _dir = new THREE.Vector3();
+            camera.getWorldDirection(_dir);
+            lookOffset.x = Math.atan2(-_dir.x, -_dir.z);
+            lookOffset.y = Math.asin(Math.max(-1, Math.min(1, _dir.y)));
+
+            // Show description
+            if (object.userData.type === 'note') {
+                showDescription('A note, yellowed with age. The handwriting is urgent, slanting.');
+            } else if (object.userData.type === 'photo') {
+                showDescription('A portrait stares back at you. The eyes follow, unblinking.');
+            }
+        },
+    });
+}
+
+// ── Return from Inspect — animate back to stored position ──
+
+function returnFromInspect() {
+    if (!inspectState) return;
+    if (gameState.isTransitioning) return;
+
+    gameState.isTransitioning = true;
+    gameState.inputEnabled = false;
+
+    const returnTo = inspectState;
+    inspectState = null;
+
+    const currentLook = new THREE.Vector3();
+    camera.getWorldDirection(currentLook);
+    currentLook.multiplyScalar(5).add(camera.position);
+
+    // Reconstruct the return look target from stored yaw/pitch
+    const returnDir = new THREE.Vector3(
+        -Math.sin(returnTo.returnYaw) * Math.cos(returnTo.returnPitch),
+        Math.sin(returnTo.returnPitch),
+        -Math.cos(returnTo.returnYaw) * Math.cos(returnTo.returnPitch)
+    );
+    const returnLook = returnTo.returnPos.clone().add(returnDir.multiplyScalar(5));
+
+    const proxy = {
+        px: camera.position.x, py: camera.position.y, pz: camera.position.z,
+        lx: currentLook.x, ly: currentLook.y, lz: currentLook.z,
+    };
+
+    gsap.to(proxy, {
+        px: returnTo.returnPos.x, py: returnTo.returnPos.y, pz: returnTo.returnPos.z,
+        lx: returnLook.x, ly: returnLook.y, lz: returnLook.z,
+        duration: 1.0,
+        ease: 'power2.inOut',
+        onUpdate: () => {
+            camera.position.set(proxy.px, proxy.py, proxy.pz);
+            camera.lookAt(proxy.lx, proxy.ly, proxy.lz);
+        },
+        onComplete: () => {
+            gameState.isTransitioning = false;
+            gameState.inputEnabled = true;
+            lookOffset.x = returnTo.returnYaw;
+            lookOffset.y = returnTo.returnPitch;
+            applyFreeLook();
+        },
+    });
+}
+
+// ── Pick Up Key — add to inventory, hide mesh ──
+
+function pickUpKey(keyObject) {
+    if (gameState.inventory.includes('skeleton-key')) return;
+    gameState.inventory.push('skeleton-key');
+    showDescription('You pick up a heavy iron key. It feels important.');
+
+    // Hide the key mesh and nearby glow light
+    keyObject.visible = false;
+    const parent = keyObject.parent;
+    if (parent) {
+        parent.children.forEach(child => {
+            if (child.isLight) {
+                child.visible = false;
+            }
+        });
+    }
 }
 
 // ── Hover cursor change ──
@@ -469,6 +728,21 @@ function updateCursor(event) {
         return;
     }
 
+    // Check furniture for interactable objects (paintings, notes, keys)
+    if (gameState.currentRoom) {
+        const furnitureHits = raycaster.intersectObjects(furnitureGroup.children, true);
+        for (const hit of furnitureHits) {
+            let obj = hit.object;
+            while (obj && obj !== furnitureGroup) {
+                if (obj.userData?.type && ['photo', 'note', 'key'].includes(obj.userData.type)) {
+                    document.body.classList.add('cursor-pointer');
+                    return;
+                }
+                obj = obj.parent;
+            }
+        }
+    }
+
     const doorPivot = exteriorGroup.getObjectByName('frontDoor');
     if (doorPivot) {
         const doorHits = raycaster.intersectObjects(doorPivot.children, true);
@@ -491,7 +765,10 @@ function onKeyDown(event) {
         event.preventDefault();
     }
 
-    // Escape closes modals (handled by ui.js)
+    // Escape returns from object inspection
+    if (event.key === 'Escape' && inspectState) {
+        returnFromInspect();
+    }
 }
 
 function onKeyUp(event) {
@@ -583,11 +860,9 @@ export function initNavigation() {
         transitionToNode(nodeId);
     });
 
-    // Register "Go Outside" callback — triggers reverse flythrough
+    // Register "Go Outside" callback — currently a no-op (FPV mode only)
     registerGoOutsideCallback(() => {
-        if (canReverseFlythrough()) {
-            startReverseFlythrough();
-        }
+        // Reserved for future use
     });
 
     // Pointer events (covers both mouse and touch)
@@ -608,12 +883,12 @@ export function initNavigation() {
         lastTap = now;
     }, { passive: false });
 
-    // Outside — no description or room menu, just the fancy title overlay
-    updateGroupVisibility(false); // Start outside — hide interior
+    // Start inside — show interior, hide exterior
+    updateGroupVisibility(true);
 
-    // Start outside — room menu hidden until we enter the house
-    refreshRoomMenu(null);
-    hideRoomMenu();
+    // Show room menu for current room
+    refreshRoomMenu(gameState.currentRoom);
+    showRoomMenu();
 
-    console.log('Navigation initialized — FPV click-to-navigate, free-look, touch support');
+    console.log('Navigation initialized — FPV free-look, WASD movement, touch support');
 }

@@ -16,7 +16,22 @@
 // All interior walls are now built solid with doorway openings cut into them.
 
 export const rooms = {
-    // ── Ground Floor ──
+    // ── GLTF Mansion ──
+    // Single large room covering the entire GLTF mansion footprint.
+    // No wall collision — the model's own geometry acts as boundaries.
+    'mansion-ground': {
+        name: 'The Mansion',
+        description: 'A sprawling Victorian horror mansion. Dust and silence fill every corridor.',
+        floor: 0,
+        bounds: { x: -15, z: 15, width: 35, depth: 30 },
+        floorY: 0,
+        ceilingY: 5,
+        skipWalls: ['front', 'back', 'left', 'right'],
+        connections: ['exterior'],
+        gltfRoom: true,
+    },
+
+    // ── Ground Floor (procedural fallback) ──
     'grand-foyer': {
         name: 'The Grand Foyer',
         description: 'A vast, breathtaking entrance hall. The ceiling soars to twice the height of any room. A sweeping staircase curves upward like a frozen river of mahogany. Crystal and dust share the chandelier.',

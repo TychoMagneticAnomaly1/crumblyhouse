@@ -8,7 +8,7 @@ import { gameState } from './main.js';
 import { rooms } from './data/rooms.js';
 import { doorwayOpenings } from './house.js';
 import { showRoomName, refreshRoomMenu, showRoomMenu } from './ui.js';
-import { isFlyingThrough } from './flythrough.js';
+import { transitionToNode, isInspecting } from './navigation.js';
 
 // ── Constants ──
 
@@ -54,6 +54,68 @@ const staircases = [
     },
 ];
 
+// ── Stair Trigger Zones ──
+// Proximity-based auto-transitions at staircase entry/exit points.
+// When the player walks into a trigger zone, fire transitionToNode() to the landing.
+
+const stairTriggers = [
+    // Bottom of grand staircase → go upstairs
+    {
+        zone: { xMin: -1.5, xMax: 1.5, zMin: -4.5, zMax: -2, yMin: -0.5, yMax: 1.5 },
+        targetNode: 'upstairs-landing',
+    },
+    // Top of grand staircase → go downstairs to foyer
+    {
+        zone: { xMin: -1.5, xMax: 1.5, zMin: -7, zMax: -5.5, yMin: 3.5, yMax: 5.5 },
+        targetNode: 'foyer-stairs',
+    },
+    // Top of basement stairs (ground floor) → go down to basement
+    {
+        zone: { xMin: -0.8, xMax: 0.8, zMin: -15.5, zMax: -13.5, yMin: -0.5, yMax: 1.5 },
+        targetNode: 'basement-entry',
+    },
+    // Bottom of basement stairs → go up to hallway
+    {
+        zone: { xMin: -0.8, xMax: 0.8, zMin: -20, zMax: -18, yMin: -4.5, yMax: -2.5 },
+        targetNode: 'basement-stairs',
+    },
+    // Bottom of attic stairs (upstairs hallway) → go up to attic
+    {
+        zone: { xMin: -0.7, xMax: 0.7, zMin: -13.5, zMax: -12, yMin: 3.5, yMax: 5.5 },
+        targetNode: 'attic-entry',
+    },
+    // Top of attic stairs → go down to upstairs
+    {
+        zone: { xMin: -0.7, xMax: 0.7, zMin: -9.5, zMax: -8.5, yMin: 7.0, yMax: 9.0 },
+        targetNode: 'attic-stairs',
+    },
+];
+
+let lastTriggerTime = 0;
+const TRIGGER_COOLDOWN = 2500; // ms — prevents rapid re-triggering
+
+function checkStairTriggers() {
+    if (gameState.isTransitioning) return;
+
+    const now = performance.now();
+    if (now - lastTriggerTime < TRIGGER_COOLDOWN) return;
+
+    const px = camera.position.x;
+    const py = camera.position.y;
+    const pz = camera.position.z;
+
+    for (const trigger of stairTriggers) {
+        const z = trigger.zone;
+        if (px >= z.xMin && px <= z.xMax &&
+            pz >= z.zMin && pz <= z.zMax &&
+            py >= z.yMin && py <= z.yMax) {
+            lastTriggerTime = now;
+            transitionToNode(trigger.targetNode);
+            return;
+        }
+    }
+}
+
 // ── Init ──
 
 export function initMovement() {
@@ -83,7 +145,7 @@ export function isPlayerMoving() {
 export function updateMovement(delta) {
     if (!gameState.inputEnabled) { _isMoving = false; return; }
     if (gameState.isTransitioning) { _isMoving = false; return; }
-    if (isFlyingThrough()) { _isMoving = false; return; }
+    if (isInspecting()) { _isMoving = false; return; }
     if (!gameState.currentRoom) { _isMoving = false; return; } // Only walk when inside
 
     // Build movement vector from camera direction + input
@@ -123,6 +185,9 @@ export function updateMovement(delta) {
 
     // Update room detection
     updateCurrentRoom();
+
+    // Check if player walked into a stair trigger zone
+    checkStairTriggers();
 }
 
 // ── Collision Detection ──
@@ -132,6 +197,8 @@ function applyCollision(newPos, oldPos) {
     // Find which room contains the old position (where we are now)
     const currentRoom = findContainingRoom(oldPos.x, oldPos.z, oldPos.y - EYE_HEIGHT);
     if (!currentRoom) return;
+
+    // GLTF rooms use specific room bounds for collision (mansion-ground is skipped)
 
     const b = currentRoom.bounds;
     const skip = currentRoom.skipWalls || [];
@@ -230,6 +297,9 @@ function findContainingRoom(x, z, approxFloorY) {
     let bestYDist = Infinity;
 
     for (const [roomId, room] of Object.entries(rooms)) {
+        // Skip the GLTF catch-all room — use specific room bounds for collision
+        if (room.gltfRoom) continue;
+
         const b = room.bounds;
         if (x >= b.x && x <= b.x + b.width &&
             z <= b.z && z >= b.z - b.depth) {
