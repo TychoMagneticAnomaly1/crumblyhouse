@@ -1,7 +1,4 @@
 import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { PencilLinesPass } from './PencilLinesPass.js';
 import { scene, camera } from './scene.js';
 
 // ── WebGL Renderer ──
@@ -12,37 +9,27 @@ export const renderer = new THREE.WebGLRenderer({
     canvas,
     antialias: true,
     alpha: false,
+    powerPreference: 'high-performance',
 });
 
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.setClearColor(0xffffff, 1);
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.setClearColor(0xF6F1E7, 1);
 
-// ── Post-Processing Composer ──
+// Modern tone mapping — warm sunset gradients
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.4;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
 
-const resolution = new THREE.Vector2(
-    window.innerWidth * Math.min(window.devicePixelRatio, 2),
-    window.innerHeight * Math.min(window.devicePixelRatio, 2)
-);
-
-export const composer = new EffectComposer(renderer);
-
-// Pass 1: Render the scene normally
-const renderPass = new RenderPass(scene, camera);
-composer.addPass(renderPass);
-
-// Pass 2: Pencil sketch effect
-export const pencilPass = new PencilLinesPass(scene, camera, resolution);
-pencilPass.renderToScreen = true;
-composer.addPass(pencilPass);
+// No shadow maps — relying on ambient + flashlight, no cast shadows
+renderer.shadowMap.enabled = false;
 
 // ── Resize Handler ──
 
 export function onResize() {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    const vv = window.visualViewport;
+    const w = vv ? vv.width : window.innerWidth;
+    const h = vv ? vv.height : window.innerHeight;
     const dpr = Math.min(window.devicePixelRatio, 2);
 
     camera.aspect = w / h;
@@ -50,7 +37,4 @@ export function onResize() {
 
     renderer.setSize(w, h);
     renderer.setPixelRatio(dpr);
-
-    composer.setSize(w * dpr, h * dpr);
-    pencilPass.setSize(w * dpr, h * dpr);
 }

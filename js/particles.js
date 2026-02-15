@@ -1,47 +1,62 @@
 import * as THREE from 'three';
-import { particleGroup } from './scene.js';
+import { exteriorGroup, houseGroup } from './scene.js';
+import { rooms } from './data/rooms.js';
 
 // ── Animated Grass Blades ──
-// Line strokes that sway with sine-wave wind
 
 const grassBlades = [];
-const grassCount = 120;
+const grassCount = 200;
 
 function createGrassBlades() {
     const grassMat = new THREE.MeshStandardMaterial({
-        color: 0xaaaaaa,
+        color: 0x8a8478,
+        emissive: 0x000000,
+        emissiveIntensity: 0,
         side: THREE.DoubleSide,
     });
 
     for (let i = 0; i < grassCount; i++) {
-        // Random position in the yard area
-        let x = (Math.random() - 0.5) * 26;
-        let z = 8 + Math.random() * 10;
+        let x = (Math.random() - 0.5) * 34;
+        let z = 5 + Math.random() * 16;
 
-        // Skip the walkway
-        if (Math.abs(x) < 1.5 && z > 10 && z < 18) continue;
+        if (Math.abs(x) < 0.8 && z > 12 && z < 18) continue;
 
-        // Blade is a thin, tall plane
-        const height = 0.2 + Math.random() * 0.4;
-        const geo = new THREE.PlaneGeometry(0.03, height, 1, 3);
+        const height = 0.15 + Math.random() * 0.25;
+        const width = 0.02 + Math.random() * 0.03;
+        const geo = new THREE.PlaneGeometry(width, height, 1, 3);
         const blade = new THREE.Mesh(geo, grassMat);
 
         blade.position.set(x, height / 2, z);
         blade.rotation.y = Math.random() * Math.PI;
 
-        // Store animation data
         blade.userData.phase = Math.random() * Math.PI * 2;
-        blade.userData.speed = 0.8 + Math.random() * 1.2;
-        blade.userData.amplitude = 0.05 + Math.random() * 0.1;
+        blade.userData.speed = 0.6 + Math.random() * 1.0;
+        blade.userData.amplitude = 0.08 + Math.random() * 0.15;
         blade.userData.baseY = height / 2;
 
-        particleGroup.add(blade);
+        exteriorGroup.add(blade);
         grassBlades.push(blade);
+    }
+
+    for (let i = 0; i < 15; i++) {
+        const side = Math.random() > 0.5 ? 1 : -1;
+        const x = side * (6 + Math.random() * 8);
+        const z = -1 + Math.random() * 5;
+        const height = 0.3 + Math.random() * 0.2;
+        const geo = new THREE.PlaneGeometry(0.04, height, 1, 3);
+        const weed = new THREE.Mesh(geo, grassMat);
+        weed.position.set(x, height / 2, z);
+        weed.rotation.y = Math.random() * Math.PI;
+        weed.userData.phase = Math.random() * Math.PI * 2;
+        weed.userData.speed = 0.5 + Math.random() * 0.8;
+        weed.userData.amplitude = 0.1 + Math.random() * 0.2;
+        weed.userData.baseY = height / 2;
+        exteriorGroup.add(weed);
+        grassBlades.push(weed);
     }
 }
 
 // ── Floating Leaves ──
-// Gentle particle drift across the scene
 
 const leaves = [];
 const leafCount = 15;
@@ -70,42 +85,63 @@ function createLeaves() {
         leaf.userData.rotSpeed = (Math.random() - 0.5) * 2;
         leaf.userData.wobblePhase = Math.random() * Math.PI * 2;
 
-        particleGroup.add(leaf);
+        exteriorGroup.add(leaf);
         leaves.push(leaf);
     }
 }
 
-// ── Dust Motes (for interior use later) ──
+// ── Interior Dust & Smoke ──
+// Atmospheric dust motes drifting through every room.
+// Larger particles than typical dust — visible in flashlight beam, smokey feel.
 
 const dustMotes = [];
 
-export function createDustMotes(roomCenter, roomSize, count = 20) {
-    const dustMat = new THREE.MeshStandardMaterial({
-        color: 0xbbbbbb,
-        transparent: true,
-        opacity: 0.4,
-    });
+const dustMat = new THREE.MeshBasicMaterial({
+    color: 0xccbbaa,
+    transparent: true,
+    opacity: 0.3,
+    depthWrite: false,
+});
 
-    for (let i = 0; i < count; i++) {
-        const mote = new THREE.Mesh(
-            new THREE.SphereGeometry(0.01, 4, 3),
-            dustMat
-        );
+function createInteriorDust() {
+    for (const [roomId, room] of Object.entries(rooms)) {
+        const { x, z, width, depth } = room.bounds;
+        const { floorY, ceilingY } = room;
+        const height = ceilingY - floorY;
 
-        mote.position.set(
-            roomCenter.x + (Math.random() - 0.5) * roomSize.x,
-            roomCenter.y + Math.random() * roomSize.y,
-            roomCenter.z + (Math.random() - 0.5) * roomSize.z
-        );
+        // More dust in larger rooms, fewer in small ones
+        const area = width * depth;
+        const count = Math.floor(area * 0.6) + 5;
 
-        mote.userData.floatPhase = Math.random() * Math.PI * 2;
-        mote.userData.floatSpeed = 0.2 + Math.random() * 0.5;
-        mote.userData.driftX = (Math.random() - 0.5) * 0.02;
-        mote.userData.driftZ = (Math.random() - 0.5) * 0.02;
-        mote.userData.baseY = mote.position.y;
+        for (let i = 0; i < count; i++) {
+            // Mix of tiny dust motes and slightly larger smoke-like particles
+            const isSmoky = Math.random() < 0.2;
+            const radius = isSmoky ? 0.02 + Math.random() * 0.03 : 0.008 + Math.random() * 0.008;
 
-        particleGroup.add(mote);
-        dustMotes.push(mote);
+            const mote = new THREE.Mesh(
+                new THREE.SphereGeometry(radius, 4, 3),
+                dustMat
+            );
+
+            mote.position.set(
+                x + Math.random() * width,
+                floorY + 0.3 + Math.random() * (height - 0.5),
+                z - Math.random() * depth
+            );
+
+            mote.userData.floatPhase = Math.random() * Math.PI * 2;
+            mote.userData.floatSpeed = 0.15 + Math.random() * 0.4;
+            mote.userData.driftX = (Math.random() - 0.5) * 0.015;
+            mote.userData.driftZ = (Math.random() - 0.5) * 0.015;
+            mote.userData.baseY = mote.position.y;
+            mote.userData.baseX = mote.position.x;
+            mote.userData.baseZ = mote.position.z;
+            mote.userData.roomBounds = { x, z, width, depth, floorY, ceilingY };
+            mote.userData.isSmoky = isSmoky;
+
+            houseGroup.add(mote);
+            dustMotes.push(mote);
+        }
     }
 }
 
@@ -117,7 +153,6 @@ export function updateParticles(time) {
         const { phase, speed, amplitude } = blade.userData;
         const sway = Math.sin(time * speed + phase) * amplitude;
         blade.rotation.z = sway;
-        // Slight position oscillation for the vertex wobble
         blade.rotation.x = Math.sin(time * speed * 0.7 + phase) * amplitude * 0.3;
     }
 
@@ -125,7 +160,6 @@ export function updateParticles(time) {
     for (const leaf of leaves) {
         const vel = leaf.userData.velocity;
 
-        // Wobble in the wind
         leaf.userData.wobblePhase += 0.02;
         const wobble = Math.sin(leaf.userData.wobblePhase) * 0.01;
 
@@ -133,11 +167,9 @@ export function updateParticles(time) {
         leaf.position.y += vel.y * 0.016;
         leaf.position.z += vel.z * 0.016;
 
-        // Tumble rotation
         leaf.rotation.x += leaf.userData.rotSpeed * 0.016;
         leaf.rotation.z += leaf.userData.rotSpeed * 0.5 * 0.016;
 
-        // Reset if fallen below ground or drifted too far
         if (leaf.position.y < -0.5 || Math.abs(leaf.position.x) > 20) {
             leaf.position.set(
                 (Math.random() - 0.5) * 30,
@@ -148,19 +180,35 @@ export function updateParticles(time) {
         }
     }
 
-    // Dust motes (gentle float)
+    // Dust motes — lazy drift and float
     for (const mote of dustMotes) {
-        mote.userData.floatPhase += mote.userData.floatSpeed * 0.016;
-        mote.position.y = mote.userData.baseY + Math.sin(mote.userData.floatPhase) * 0.15;
-        mote.position.x += mote.userData.driftX * 0.016;
-        mote.position.z += mote.userData.driftZ * 0.016;
+        const d = mote.userData;
+        d.floatPhase += d.floatSpeed * 0.016;
+
+        // Gentle vertical float
+        const floatAmp = d.isSmoky ? 0.25 : 0.12;
+        mote.position.y = d.baseY + Math.sin(d.floatPhase) * floatAmp;
+
+        // Slow horizontal drift
+        mote.position.x = d.baseX + Math.sin(d.floatPhase * 0.7 + 1.0) * 0.3;
+        mote.position.z = d.baseZ + Math.cos(d.floatPhase * 0.5 + 2.0) * 0.3;
+
+        // Smoky particles also slowly rotate (they're slightly larger)
+        if (d.isSmoky) {
+            mote.rotation.x = time * 0.1;
+        }
     }
 }
 
-// ── Initialize exterior particles ──
+// ── Initialize ──
 
 export function initExteriorParticles() {
     createGrassBlades();
     createLeaves();
     console.log('Particles initialized — grass blades, floating leaves');
+}
+
+export function initInteriorDust() {
+    createInteriorDust();
+    console.log(`Interior dust initialized — ${dustMotes.length} motes`);
 }

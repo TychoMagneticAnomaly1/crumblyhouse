@@ -1,10 +1,14 @@
 import * as THREE from 'three';
-import { scene, camera } from './scene.js';
-import { composer, pencilPass, onResize } from './renderer.js';
+import { scene, camera, exteriorGroup } from './scene.js';
+import { renderer, onResize } from './renderer.js';
 import { buildExterior } from './exterior.js';
 import { buildHouseInterior } from './house.js';
-import { initExteriorParticles, updateParticles } from './particles.js';
-import { initNavigation, updateLookAround } from './navigation.js';
+import { buildFurniture } from './furniture.js';
+import { initExteriorParticles, initInteriorDust, updateParticles } from './particles.js';
+import { initNavigation, updateLookAround, updateHotspots, isOutsideView } from './navigation.js';
+import { createHalftoneComposer, resizeHalftone, renderHalftone, initRenderRefs, updateFlashlight } from './halftone.js';
+import { initGhost, updateGhost } from './ghost.js';
+import { startIntro, updateIntroSpin } from './flythrough.js';
 import './ui.js';
 
 // ── Game State ──
@@ -22,17 +26,34 @@ export const gameState = {
 };
 
 // ── Fog ──
-// White fog that fades things to white at distance — gives depth
-// and that "drawing fading into paper" feel
+// Exterior: ethereal haze — house silhouette visible, far objects dissolve.
+// Interior: dark inky fog.
 
-scene.fog = new THREE.Fog(0xffffff, 20, 55);
+scene.fog = new THREE.Fog(0xF6F1E7, 10, 55);
+
+export function setFogExterior() {
+    scene.fog.color.setHex(0xF6F1E7);
+    scene.fog.near = 10;
+    scene.fog.far = 55;
+    scene.background.setHex(0xF6F1E7);
+}
+
+export function setFogInterior() {
+    scene.fog.color.setHex(0x050508);
+    scene.fog.near = 3;
+    scene.fog.far = 20;
+    scene.background.setHex(0x050508);
+}
 
 // ── Build the world ──
 
 function buildWorld() {
     const exterior = buildExterior();
     buildHouseInterior();
+    buildFurniture();
     initExteriorParticles();
+    initInteriorDust();
+    initGhost();
 
     return exterior;
 }
@@ -53,11 +74,23 @@ function animate(time) {
     // Update particles (grass sway, leaves, dust)
     updateParticles(timeS);
 
+    // Slow spin after intro completes (before user clicks)
+    updateIntroSpin();
+
     // Arrow key look-around
     updateLookAround();
 
-    // Render through the pencil shader pipeline
-    composer.render();
+    // Animate hotspot spheres (bob + pulse)
+    updateHotspots(timeS);
+
+    // Update flashlight position (follows camera)
+    updateFlashlight();
+
+    // Update ghost animation
+    updateGhost(delta);
+
+    // Render
+    renderHalftone();
 }
 
 // ── Initialize ──
@@ -67,15 +100,26 @@ function init() {
 
     const exterior = buildWorld();
 
-    // Position camera at sidewalk view — looking up at the house
-    camera.position.set(0, 3, 25);
-    camera.lookAt(0, 4.5, 0);
+    // Start far back over rolling terrain — high above treetops, house lost in fog
+    camera.position.set(0, 12, 80);
+    camera.lookAt(0, 3, 0);
+
+    // Initialize halftone post-processing with edge detection
+    createHalftoneComposer(renderer, scene, camera);
+    initRenderRefs(renderer, scene, camera);
 
     // Initialize navigation (hotspots, click detection, transitions)
     initNavigation();
 
-    // Handle resize
-    window.addEventListener('resize', onResize);
+    // Handle resize — including mobile visualViewport changes
+    const handleResize = () => {
+        onResize();
+        resizeHalftone(renderer);
+    };
+    window.addEventListener('resize', handleResize);
+    if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', handleResize);
+    }
 
     // Hide loading screen
     const loadingEl = document.getElementById('loading');
@@ -89,7 +133,10 @@ function init() {
     // Start game loop
     requestAnimationFrame(animate);
 
-    console.log('Crumbly — ready. Victorian house rendered in pencil sketch.');
+    // Begin intro fly-in (camera glides toward the house from far back)
+    startIntro();
+
+    console.log('Crumbly — ready.');
 }
 
 init();

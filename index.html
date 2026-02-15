@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Crumbly</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Crumbly House</title>
     <link rel="stylesheet" href="css/style.css">
     <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.7/dist/gsap.min.js"></script>
     <script type="importmap">
@@ -18,8 +18,14 @@
 <body>
     <!-- Loading Screen -->
     <div id="loading">
-        <h1>CRUMBLY</h1>
+        <h1>Crumbly<em>House</em></h1>
         <p>Sketching the house...</p>
+    </div>
+
+    <!-- Title Overlay — stays over the sky until user clicks -->
+    <div id="title-overlay">
+        <h1>Crumbly<em>House</em></h1>
+        <p id="title-subline">Tap to enter</p>
     </div>
 
     <!-- Game Container -->
@@ -27,10 +33,16 @@
         <canvas id="game-canvas"></canvas>
 
         <!-- Back button -->
-        <button id="back-btn" aria-label="Go back">&larr;</button>
+        <button id="back-btn" aria-label="Go home">&#x2302;</button>
 
         <!-- Room name display -->
         <div id="room-name" class="ui-text"></div>
+
+        <!-- Room navigation menu -->
+        <div id="room-menu">
+            <div id="room-menu-current"></div>
+            <div id="room-menu-list"></div>
+        </div>
 
         <!-- Description text -->
         <div id="description" class="ui-text"></div>

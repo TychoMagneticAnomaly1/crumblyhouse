@@ -1,6 +1,8 @@
 // ── UI Module ──
 // DOM manipulation for room names, descriptions, inventory, modals
 
+import { getGhostRoom } from './ghost.js';
+
 const roomNameEl = document.getElementById('room-name');
 const descriptionEl = document.getElementById('description');
 const hintEl = document.getElementById('hint');
@@ -21,29 +23,39 @@ let descriptionTimer = null;
 let hintTimer = null;
 
 // ── Room Name Display ──
+// The room title IS the menu — update the menu's current title
 
 export function showRoomName(name) {
     if (roomNameTimer) clearTimeout(roomNameTimer);
 
-    roomNameEl.textContent = name;
-    roomNameEl.classList.add('visible');
+    // Update the centered menu title
+    if (roomMenuCurrent) {
+        roomMenuCurrent.textContent = name;
+    }
+}
 
-    roomNameTimer = setTimeout(() => {
-        roomNameEl.classList.remove('visible');
-    }, 3000);
+export function hideRoomName() {
+    if (roomNameTimer) clearTimeout(roomNameTimer);
 }
 
 // ── Description Text ──
 
-export function showDescription(text) {
+export function showDescription(text, persistent = false) {
     if (descriptionTimer) clearTimeout(descriptionTimer);
 
     descriptionEl.textContent = text;
     descriptionEl.classList.add('visible');
 
-    descriptionTimer = setTimeout(() => {
-        descriptionEl.classList.remove('visible');
-    }, 5000);
+    if (!persistent) {
+        descriptionTimer = setTimeout(() => {
+            descriptionEl.classList.remove('visible');
+        }, 5000);
+    }
+}
+
+export function hideDescription() {
+    if (descriptionTimer) clearTimeout(descriptionTimer);
+    descriptionEl.classList.remove('visible');
 }
 
 // ── Hint Text ──
@@ -118,6 +130,169 @@ export function updateInventoryDisplay(inventory, selectedItem) {
 
         inventoryItems.appendChild(el);
     }
+}
+
+// ── Room Navigation Menu ──
+
+const roomMenu = document.getElementById('room-menu');
+const roomMenuCurrent = document.getElementById('room-menu-current');
+const roomMenuList = document.getElementById('room-menu-list');
+let menuExpanded = false;
+let onRoomSelectCallback = null;
+let onGoOutsideCallback = null;
+
+// Room ID → entry node ID mapping
+const roomEntryNodes = {
+    'grand-foyer': 'foyer-entry',
+    'living-room': 'living-room-entry',
+    'dining-room': 'dining-entry',
+    'hallway': 'hallway-entry',
+    'kitchen': 'kitchen-entry',
+    'study': 'study-entry',
+    'pantry': 'pantry-entry',
+    'upstairs-hallway': 'upstairs-hallway-entry',
+    'master-bedroom': 'master-entry',
+    'childrens-room': 'childrens-entry',
+    'guest-room': 'guest-entry',
+    'sewing-room': 'sewing-entry',
+    'bathroom': 'bathroom-entry',
+    'attic': 'attic-entry',
+    'basement': 'basement-entry',
+    'root-cellar': 'root-cellar-entry',
+};
+
+// Room names for display — only important rooms with special items or key locations
+const roomNames = {
+    'grand-foyer': 'Grand Foyer',
+    'study': 'Study',
+    'master-bedroom': 'Master Bedroom',
+    'attic': 'Attic',
+    'basement': 'Basement',
+};
+
+// Full room names for showRoomName (all rooms can show their name when visited)
+const allRoomNames = {
+    'grand-foyer': 'Grand Foyer',
+    'living-room': 'Living Room',
+    'dining-room': 'Dining Room',
+    'hallway': 'Hallway',
+    'kitchen': 'Kitchen',
+    'study': 'Study',
+    'pantry': 'Pantry',
+    'upstairs-hallway': 'Upstairs Hall',
+    'master-bedroom': 'Master Bedroom',
+    'childrens-room': "Children's Room",
+    'guest-room': 'Guest Room',
+    'sewing-room': 'Sewing Room',
+    'bathroom': 'Bathroom',
+    'attic': 'Attic',
+    'basement': 'Basement',
+    'root-cellar': 'Root Cellar',
+};
+
+export function registerRoomSelectCallback(callback) {
+    onRoomSelectCallback = callback;
+}
+
+export function registerGoOutsideCallback(callback) {
+    onGoOutsideCallback = callback;
+}
+
+export function showRoomMenu() {
+    if (roomMenu) roomMenu.classList.add('visible');
+}
+
+export function hideRoomMenu() {
+    if (roomMenu) {
+        roomMenu.classList.remove('visible');
+        roomMenu.classList.remove('expanded');
+        menuExpanded = false;
+    }
+}
+
+export function updateRoomMenuTitle(roomId) {
+    if (!roomMenuCurrent) return;
+    if (!roomId) {
+        roomMenuCurrent.textContent = 'Crumbly House';
+        return;
+    }
+    const name = allRoomNames[roomId] || roomNames[roomId] || roomId;
+    roomMenuCurrent.textContent = name;
+}
+
+function toggleRoomMenu() {
+    menuExpanded = !menuExpanded;
+    if (menuExpanded) {
+        roomMenu.classList.add('expanded');
+    } else {
+        roomMenu.classList.remove('expanded');
+    }
+}
+
+function buildRoomMenuItems(currentRoomId) {
+    if (!roomMenuList) return;
+    roomMenuList.innerHTML = '';
+
+    const ghostRoom = getGhostRoom();
+
+    for (const [roomId, name] of Object.entries(roomNames)) {
+        if (roomId === 'attic-nook') continue;
+        const item = document.createElement('div');
+        item.className = 'room-menu-item';
+        if (roomId === currentRoomId) item.classList.add('active');
+
+        // Ghost indicator
+        const ghostHere = (ghostRoom === roomId);
+        item.textContent = ghostHere ? `${name}  ~` : name;
+        if (ghostHere) item.classList.add('ghost-here');
+
+        item.addEventListener('click', (e) => {
+            e.stopPropagation();
+            roomMenu.classList.remove('expanded');
+            menuExpanded = false;
+            if (roomId !== currentRoomId && onRoomSelectCallback) {
+                const nodeId = roomEntryNodes[roomId];
+                if (nodeId) onRoomSelectCallback(nodeId);
+            }
+        });
+        roomMenuList.appendChild(item);
+    }
+
+    // "Go Outside" option at the bottom
+    const outsideItem = document.createElement('div');
+    outsideItem.className = 'room-menu-item room-menu-outside';
+    outsideItem.textContent = 'Go Outside';
+    outsideItem.addEventListener('click', (e) => {
+        e.stopPropagation();
+        roomMenu.classList.remove('expanded');
+        menuExpanded = false;
+        if (onGoOutsideCallback) onGoOutsideCallback();
+    });
+    roomMenuList.appendChild(outsideItem);
+}
+
+// Initialize menu
+if (roomMenuCurrent) {
+    roomMenuCurrent.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleRoomMenu();
+    });
+}
+
+// Close menu when clicking elsewhere
+document.addEventListener('click', () => {
+    if (menuExpanded) {
+        roomMenu?.classList.remove('expanded');
+        menuExpanded = false;
+    }
+});
+
+// Prevent menu clicks from propagating to the game
+roomMenu?.addEventListener('click', (e) => e.stopPropagation());
+
+export function refreshRoomMenu(currentRoomId) {
+    updateRoomMenuTitle(currentRoomId);
+    buildRoomMenuItems(currentRoomId);
 }
 
 // ── Event Listeners ──

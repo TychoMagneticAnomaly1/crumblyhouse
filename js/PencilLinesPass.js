@@ -52,9 +52,9 @@ export class PencilLinesPass extends Pass {
                 uNoise:         { value: this.noiseTexture },
                 uResolution:    { value: new THREE.Vector2(resolution.x, resolution.y) },
                 uTime:          { value: 0 },
-                uEdgeThreshold: { value: 0.08 },
-                uNoiseStrength: { value: 0.002 },
-                uHatchDensity:  { value: 0.55 },
+                uEdgeThreshold: { value: 0.04 },
+                uNoiseStrength: { value: 0.003 },
+                uHatchDensity:  { value: 0.75 },
             },
             vertexShader: pencilLinesVertexShader,
             fragmentShader: pencilLinesFragmentShader,
@@ -114,9 +114,9 @@ export class PencilLinesPass extends Pass {
         this.pencilMaterial.uniforms.uTime.value = (Date.now() - this.startTime) * 0.001;
 
         // ── 1. Render normal pass ──
-        // Cache and override all materials
+        // Cache and override materials (skip fully transparent meshes like hitboxes)
         this.scene.traverse((obj) => {
-            if (obj.isMesh) {
+            if (obj.isMesh && !(obj.material.transparent && obj.material.opacity < 0.01)) {
                 this.materialCache.set(obj, obj.material);
                 obj.material = this.normalMaterial;
             }
