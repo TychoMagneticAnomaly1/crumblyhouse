@@ -3,7 +3,10 @@ import { scene, camera, houseGroup, furnitureGroup, exteriorGroup } from './scen
 import { renderer, onResize, checkResize, setResizeCallback } from './renderer.js';
 import { buildExterior } from './exterior.js';
 import { buildHouseInterior } from './house.js';
-import { buildFurniture } from './furniture.js';
+import { buildFurniture, buildAllFrames } from './furniture.js';
+import { initFrames } from './frames.js';
+import { initNotes, showNoteEditor } from './notes.js';
+import { generateFloorboards, updateFloorboardProximity } from './floorboards.js';
 import { initExteriorParticles, updateParticles } from './particles.js';
 import { loadMansionModel } from './model.js';
 import { initNavigation, updateLookAround, updateHotspots, getCameraYawPitch, setCameraYawPitch, syncLookFromCamera, isUserLooking } from './navigation.js';
@@ -72,6 +75,9 @@ async function buildWorld() {
         });
 
         console.log('GLTF mansion loaded — procedural house skipped');
+
+        // Place picture frames on walls (works in GLTF mode)
+        buildAllFrames();
     } catch (err) {
         // No GLTF file found — fall back to procedural geometry
         console.log('No GLTF model found, building procedural house:', err.message);
@@ -84,6 +90,13 @@ async function buildWorld() {
 
     initExteriorParticles();
     initGhost();
+
+    // Place interactive floorboards
+    generateFloorboards();
+
+    // Load persisted photos and notes from API
+    initFrames();
+    initNotes();
 }
 
 // ── Ghost Camera Tracking ──
@@ -198,6 +211,9 @@ function animate(time) {
     // Camera tracks ghost when it's in the same room — gentle pull
     updateGhostCameraLook(delta);
 
+    // Floorboard proximity highlights
+    updateFloorboardProximity();
+
     // Shift tilt-shift focus band based on camera pitch — focus follows gaze
     const { pitch: camPitch } = getCameraYawPitch();
     updateTiltShiftFocus(camPitch);
@@ -249,6 +265,12 @@ async function init() {
     // Initialize map overlay (floor selector, room tap, ghost dot)
     initMap();
 
+    // Wire up "New Note" button
+    const noteBtn = document.getElementById('new-note-btn');
+    if (noteBtn) {
+        noteBtn.addEventListener('click', () => showNoteEditor());
+    }
+
     // Hide loading screen — intro begins
     const loadingEl = document.getElementById('loading');
     if (loadingEl) {
@@ -261,6 +283,9 @@ async function init() {
     // Register flythrough callbacks
     registerFlythroughLandCallback(() => {
         syncLookFromCamera();
+        // Show "New Note" button once player is inside
+        const nb = document.getElementById('new-note-btn');
+        if (nb) nb.classList.add('visible');
     });
 
     registerGhostDoorwayCallback(() => {

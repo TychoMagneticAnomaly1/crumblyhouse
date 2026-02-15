@@ -1,12 +1,14 @@
-// ── Marauder's Map ──
-// Full overhead parchment map of Crumbly House.
-// Tap a room to fly there. Ghost dot wanders. Floor selector as house cross-section.
+// ── Blueprint Map ──
+// Dark blueprint-style overhead map of Crumbly House.
+// Tap a room to fly there. Ghost shown as glowing blue dot.
+// House elevation cross-section at top. Floor selector buttons.
 
 import { rooms, roomEntryNodes } from './data/rooms.js';
 import { gameState } from './main.js';
-import { getGhostWorldPosition, getGhostFloor } from './ghost.js';
+import { getGhostWorldPosition, getGhostFloor, getGhostRoom, pinGhostToRoom } from './ghost.js';
 import { transitionToNode } from './navigation.js';
 import { hideRoomMenu, showRoomMenu, registerMapOpener } from './ui.js';
+import { startReverseFlythrough, canReverseFlythrough } from './flythrough.js';
 
 // ── DOM refs ──
 
@@ -24,91 +26,143 @@ let ghostAnimFrame = null;
 // ── Floor → room grouping ──
 
 const floorRooms = {
-    '-1': ['basement', 'root-cellar'],
     '0': ['grand-foyer', 'living-room', 'dining-room', 'hallway', 'kitchen', 'study', 'pantry'],
     '1': ['upstairs-hallway', 'master-bedroom', 'childrens-room', 'guest-room', 'sewing-room', 'bathroom'],
     '2': ['attic', 'attic-nook'],
 };
 
-const floorNames = {
-    '-1': 'Basement',
-    '0': 'Ground Floor',
-    '1': 'Second Floor',
-    '2': 'Attic',
-};
+// ── Blueprint colors ──
+
+const BLUEPRINT_BG = '#0a1628';
+const BLUEPRINT_LINE = '#4a9eff';
+const BLUEPRINT_DIM = '#2a5a99';
+const BLUEPRINT_BRIGHT = '#7abfff';
+const BLUEPRINT_TEXT = '#6abaff';
+const BLUEPRINT_GRID = 'rgba(74, 158, 255, 0.04)';
 
 // ── Coordinate transform ──
-// World: x ranges roughly -14..+14 (28 units), z ranges 0..-18 (18 units)
-// Map canvas: front of house (z=0) at BOTTOM, z goes negative UP
 
 const WORLD_X_MIN = -15;
 const WORLD_X_MAX = 15;
 const WORLD_Z_MIN = -18;
 const WORLD_Z_MAX = 1;
-const WORLD_W = WORLD_X_MAX - WORLD_X_MIN;  // 30
-const WORLD_D = WORLD_Z_MAX - WORLD_Z_MIN;  // 19
+const WORLD_W = WORLD_X_MAX - WORLD_X_MIN;
+const WORLD_D = WORLD_Z_MAX - WORLD_Z_MIN;
 
 const CANVAS_PAD = 24;
+const ELEVATION_HEIGHT = 65; // space reserved for elevation drawing at top
 
 function worldToCanvas(wx, wz, cw, ch) {
     const drawW = cw - CANVAS_PAD * 2;
-    const drawH = ch - CANVAS_PAD * 2;
+    const drawH = ch - CANVAS_PAD * 2 - ELEVATION_HEIGHT;
     const cx = CANVAS_PAD + ((wx - WORLD_X_MIN) / WORLD_W) * drawW;
-    // z=0 at bottom, z=-18 at top → invert z
-    const cy = CANVAS_PAD + ((WORLD_Z_MAX - wz) / WORLD_D) * drawH;
+    const cy = CANVAS_PAD + ELEVATION_HEIGHT + ((WORLD_Z_MAX - wz) / WORLD_D) * drawH;
     return { cx, cy };
 }
 
 function canvasToWorld(canvasX, canvasY, cw, ch) {
     const drawW = cw - CANVAS_PAD * 2;
-    const drawH = ch - CANVAS_PAD * 2;
+    const drawH = ch - CANVAS_PAD * 2 - ELEVATION_HEIGHT;
     const wx = WORLD_X_MIN + ((canvasX - CANVAS_PAD) / drawW) * WORLD_W;
-    const wz = WORLD_Z_MAX - ((canvasY - CANVAS_PAD) / drawH) * WORLD_D;
+    const wz = WORLD_Z_MAX - ((canvasY - CANVAS_PAD - ELEVATION_HEIGHT) / drawH) * WORLD_D;
     return { wx, wz };
 }
 
-// ── Hand-drawn wavy line ──
+// ── Draw house front elevation ──
 
-function wavyLine(ctx, x1, y1, x2, y2, amp = 1.2, freq = 0.08) {
-    const dx = x2 - x1;
-    const dy = y2 - y1;
-    const len = Math.sqrt(dx * dx + dy * dy);
-    const steps = Math.max(Math.floor(len / 3), 8);
-    const nx = -dy / len;
-    const ny = dx / len;
+function drawHouseElevation(cw, ch) {
+    const cx = cw / 2;
+    const baseY = CANVAS_PAD + ELEVATION_HEIGHT;
 
+    ctx.strokeStyle = BLUEPRINT_DIM;
+    ctx.lineWidth = 0.8;
+
+    // Ground line
     ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    for (let i = 1; i <= steps; i++) {
-        const t = i / steps;
-        const px = x1 + dx * t;
-        const py = y1 + dy * t;
-        const offset = Math.sin(t * len * freq + x1 * 0.1 + y1 * 0.1) * amp;
-        ctx.lineTo(px + nx * offset, py + ny * offset);
-    }
+    ctx.moveTo(cx - 110, baseY);
+    ctx.lineTo(cx + 110, baseY);
     ctx.stroke();
+
+    // Ground floor
+    ctx.strokeRect(cx - 85, baseY - 19, 170, 19);
+
+    // Windows on ground floor
+    ctx.strokeRect(cx - 60, baseY - 15, 8, 10);
+    ctx.strokeRect(cx - 40, baseY - 15, 8, 10);
+    ctx.strokeRect(cx + 32, baseY - 15, 8, 10);
+    ctx.strokeRect(cx + 52, baseY - 15, 8, 10);
+
+    // Front door
+    ctx.strokeRect(cx - 4, baseY - 14, 8, 14);
+
+    // Second floor
+    ctx.strokeRect(cx - 85, baseY - 38, 170, 19);
+
+    // Windows on second floor
+    ctx.strokeRect(cx - 60, baseY - 34, 8, 10);
+    ctx.strokeRect(cx - 40, baseY - 34, 8, 10);
+    ctx.strokeRect(cx + 32, baseY - 34, 8, 10);
+    ctx.strokeRect(cx + 52, baseY - 34, 8, 10);
+
+    // Attic roof (triangle)
+    ctx.beginPath();
+    ctx.moveTo(cx - 90, baseY - 38);
+    ctx.lineTo(cx, baseY - 56);
+    ctx.lineTo(cx + 90, baseY - 38);
+    ctx.stroke();
+
+    // Attic window (small circle)
+    ctx.beginPath();
+    ctx.arc(cx, baseY - 45, 4, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Floor labels
+    ctx.font = '8px "Playfair Display", serif';
+    ctx.fillStyle = BLUEPRINT_DIM;
+    ctx.textAlign = 'left';
+    ctx.fillText('G', cx + 90, baseY - 8);
+    ctx.fillText('1F', cx + 90, baseY - 27);
+    ctx.fillText('A', cx + 45, baseY - 45);
+
+    // Highlight current floor
+    ctx.fillStyle = 'rgba(74, 158, 255, 0.12)';
+    if (currentFloor === 0) ctx.fillRect(cx - 85, baseY - 19, 170, 19);
+    if (currentFloor === 1) ctx.fillRect(cx - 85, baseY - 38, 170, 19);
+    if (currentFloor === 2) {
+        ctx.beginPath();
+        ctx.moveTo(cx - 90, baseY - 38);
+        ctx.lineTo(cx, baseY - 56);
+        ctx.lineTo(cx + 90, baseY - 38);
+        ctx.closePath();
+        ctx.fill();
+    }
 }
 
-// ── Draw a room outline ──
+// ── Draw blueprint grid ──
+
+function drawBlueprintGrid(cw, ch) {
+    ctx.strokeStyle = BLUEPRINT_GRID;
+    ctx.lineWidth = 0.5;
+    const spacing = 20;
+    for (let x = 0; x < cw; x += spacing) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, ch); ctx.stroke();
+    }
+    for (let y = 0; y < ch; y += spacing) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(cw, y); ctx.stroke();
+    }
+}
+
+// ── Draw room ──
 
 function drawRoom(room, roomId, cw, ch, isCurrentRoom) {
     const b = room.bounds;
-    const x1 = b.x;
-    const z1 = b.z;
-    const x2 = b.x + b.width;
-    const z2 = b.z - b.depth;
-
-    const tl = worldToCanvas(x1, z1, cw, ch);
-    const tr = worldToCanvas(x2, z1, cw, ch);
-    const br = worldToCanvas(x2, z2, cw, ch);
-    const bl = worldToCanvas(x1, z2, cw, ch);
+    const tl = worldToCanvas(b.x, b.z, cw, ch);
+    const tr = worldToCanvas(b.x + b.width, b.z, cw, ch);
+    const br = worldToCanvas(b.x + b.width, b.z - b.depth, cw, ch);
+    const bl = worldToCanvas(b.x, b.z - b.depth, cw, ch);
 
     // Room fill
-    if (isCurrentRoom) {
-        ctx.fillStyle = 'rgba(139, 100, 50, 0.15)';
-    } else {
-        ctx.fillStyle = 'rgba(90, 70, 40, 0.06)';
-    }
+    ctx.fillStyle = isCurrentRoom ? 'rgba(74, 158, 255, 0.08)' : 'rgba(74, 158, 255, 0.03)';
     ctx.beginPath();
     ctx.moveTo(tl.cx, tl.cy);
     ctx.lineTo(tr.cx, tr.cy);
@@ -117,32 +171,30 @@ function drawRoom(room, roomId, cw, ch, isCurrentRoom) {
     ctx.closePath();
     ctx.fill();
 
-    // Walls — wavy lines for that hand-drawn feel
-    ctx.strokeStyle = isCurrentRoom ? '#5a3e1e' : '#7a6040';
-    ctx.lineWidth = isCurrentRoom ? 2.0 : 1.4;
+    // Walls — straight lines
+    ctx.strokeStyle = isCurrentRoom ? BLUEPRINT_BRIGHT : BLUEPRINT_DIM;
+    ctx.lineWidth = isCurrentRoom ? 2.0 : 1.2;
 
     const skip = room.skipWalls || [];
-    if (!skip.includes('front')) wavyLine(ctx, tl.cx, tl.cy, tr.cx, tr.cy);
-    if (!skip.includes('right')) wavyLine(ctx, tr.cx, tr.cy, br.cx, br.cy);
-    if (!skip.includes('back'))  wavyLine(ctx, br.cx, br.cy, bl.cx, bl.cy);
-    if (!skip.includes('left'))  wavyLine(ctx, bl.cx, bl.cy, tl.cx, tl.cy);
+    if (!skip.includes('front')) { ctx.beginPath(); ctx.moveTo(tl.cx, tl.cy); ctx.lineTo(tr.cx, tr.cy); ctx.stroke(); }
+    if (!skip.includes('right')) { ctx.beginPath(); ctx.moveTo(tr.cx, tr.cy); ctx.lineTo(br.cx, br.cy); ctx.stroke(); }
+    if (!skip.includes('back'))  { ctx.beginPath(); ctx.moveTo(br.cx, br.cy); ctx.lineTo(bl.cx, bl.cy); ctx.stroke(); }
+    if (!skip.includes('left'))  { ctx.beginPath(); ctx.moveTo(bl.cx, bl.cy); ctx.lineTo(tl.cx, tl.cy); ctx.stroke(); }
 
-    // Draw doorway gaps — small break in shared walls for connected rooms
+    // Doorway gaps
     drawDoorways(room, roomId, cw, ch);
 
-    // Room label
+    // Room label — serif, blueprint color
     const centerX = (tl.cx + br.cx) / 2;
     const centerY = (tl.cy + br.cy) / 2;
     const roomW = Math.abs(tr.cx - tl.cx);
+    const fontSize = roomW < 50 ? 8 : roomW < 80 ? 10 : 12;
 
-    // Adjust font size based on room size
-    const fontSize = roomW < 60 ? 9 : roomW < 90 ? 11 : 13;
-    ctx.font = `${fontSize}px 'Pinyon Script', cursive`;
-    ctx.fillStyle = isCurrentRoom ? '#3a2210' : '#5a4530';
+    ctx.font = `${fontSize}px 'Playfair Display', serif`;
+    ctx.fillStyle = isCurrentRoom ? BLUEPRINT_BRIGHT : BLUEPRINT_TEXT;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    // Use short name
     const shortName = room.name.replace(/^The /, '');
     ctx.fillText(shortName, centerX, centerY);
 }
@@ -155,7 +207,8 @@ function drawDoorways(room, roomId, cw, ch) {
     const b = room.bounds;
     const floorRoomIds = floorRooms[String(room.floor)] || [];
 
-    ctx.strokeStyle = '#d4c5a0'; // parchment color to "erase" wall
+    // Draw gap in background color to "erase" the wall line
+    ctx.strokeStyle = BLUEPRINT_BG;
     ctx.lineWidth = 4;
 
     for (const connId of room.connections) {
@@ -165,49 +218,46 @@ function drawDoorways(room, roomId, cw, ch) {
 
         const cb = conn.bounds;
 
-        // Find shared wall and draw a gap
-        // Shared left-right wall (same x boundary)
+        // Shared left wall
         if (Math.abs(b.x - (cb.x + cb.width)) < 0.5) {
-            // conn is to the left of room
             const sharedZ = Math.max(b.z - b.depth, cb.z - cb.depth);
             const sharedZEnd = Math.min(b.z, cb.z);
             const midZ = (sharedZ + sharedZEnd) / 2;
             const p1 = worldToCanvas(b.x, midZ + 1, cw, ch);
             const p2 = worldToCanvas(b.x, midZ - 1, cw, ch);
-            wavyLine(ctx, p1.cx, p1.cy, p2.cx, p2.cy, 0, 0);
+            ctx.beginPath(); ctx.moveTo(p1.cx, p1.cy); ctx.lineTo(p2.cx, p2.cy); ctx.stroke();
         }
+        // Shared right wall
         if (Math.abs((b.x + b.width) - cb.x) < 0.5) {
-            // conn is to the right of room
             const sharedZ = Math.max(b.z - b.depth, cb.z - cb.depth);
             const sharedZEnd = Math.min(b.z, cb.z);
             const midZ = (sharedZ + sharedZEnd) / 2;
             const p1 = worldToCanvas(b.x + b.width, midZ + 1, cw, ch);
             const p2 = worldToCanvas(b.x + b.width, midZ - 1, cw, ch);
-            wavyLine(ctx, p1.cx, p1.cy, p2.cx, p2.cy, 0, 0);
+            ctx.beginPath(); ctx.moveTo(p1.cx, p1.cy); ctx.lineTo(p2.cx, p2.cy); ctx.stroke();
         }
-        // Shared front-back wall (same z boundary)
+        // Shared front wall
         if (Math.abs(b.z - (cb.z - cb.depth)) < 0.5) {
-            // conn is in front of room (higher z)
             const sharedX = Math.max(b.x, cb.x);
             const sharedXEnd = Math.min(b.x + b.width, cb.x + cb.width);
             const midX = (sharedX + sharedXEnd) / 2;
             const p1 = worldToCanvas(midX - 1, b.z, cw, ch);
             const p2 = worldToCanvas(midX + 1, b.z, cw, ch);
-            wavyLine(ctx, p1.cx, p1.cy, p2.cx, p2.cy, 0, 0);
+            ctx.beginPath(); ctx.moveTo(p1.cx, p1.cy); ctx.lineTo(p2.cx, p2.cy); ctx.stroke();
         }
+        // Shared back wall
         if (Math.abs((b.z - b.depth) - cb.z) < 0.5) {
-            // conn is behind room (lower z)
             const sharedX = Math.max(b.x, cb.x);
             const sharedXEnd = Math.min(b.x + b.width, cb.x + cb.width);
             const midX = (sharedX + sharedXEnd) / 2;
             const p1 = worldToCanvas(midX - 1, b.z - b.depth, cw, ch);
             const p2 = worldToCanvas(midX + 1, b.z - b.depth, cw, ch);
-            wavyLine(ctx, p1.cx, p1.cy, p2.cx, p2.cy, 0, 0);
+            ctx.beginPath(); ctx.moveTo(p1.cx, p1.cy); ctx.lineTo(p2.cx, p2.cy); ctx.stroke();
         }
     }
 }
 
-// ── Ghost Dot ──
+// ── Ghost dot — blue glow ──
 
 function drawGhostDot(cw, ch) {
     const ghostFloor = getGhostFloor();
@@ -217,32 +267,29 @@ function drawGhostDot(cw, ch) {
     if (!pos) return;
 
     const { cx, cy } = worldToCanvas(pos.x, pos.z, cw, ch);
-
-    // Pulsing dark dot
     const pulse = 0.5 + 0.5 * Math.sin(Date.now() * 0.004);
     const radius = 4 + pulse * 2;
 
     // Outer glow
     ctx.beginPath();
-    ctx.arc(cx, cy, radius + 3, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(80, 60, 100, ${0.15 + pulse * 0.1})`;
+    ctx.arc(cx, cy, radius + 4, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(74, 158, 255, ${0.15 + pulse * 0.1})`;
     ctx.fill();
 
     // Main dot
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(40, 30, 50, ${0.6 + pulse * 0.3})`;
+    ctx.fillStyle = `rgba(100, 180, 255, ${0.6 + pulse * 0.3})`;
     ctx.fill();
 }
 
-// ── "You Are Here" marker ──
+// ── Player marker ──
 
 function drawPlayerMarker(cw, ch) {
     if (!gameState.currentRoom) return;
     const room = rooms[gameState.currentRoom];
     if (!room || room.floor !== currentFloor) return;
 
-    // Place marker at center of current room
     const b = room.bounds;
     const wx = b.x + b.width / 2;
     const wz = b.z - b.depth / 2;
@@ -252,16 +299,48 @@ function drawPlayerMarker(cw, ch) {
 
     // Outer ring
     ctx.beginPath();
-    ctx.arc(cx, cy - 14, 4 + pulse, 0, Math.PI * 2);
-    ctx.strokeStyle = `rgba(120, 80, 30, ${0.5 + pulse * 0.3})`;
+    ctx.arc(cx, cy - 10, 4 + pulse, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(255, 255, 255, ${0.4 + pulse * 0.3})`;
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    // Small filled dot
+    // Filled dot
     ctx.beginPath();
-    ctx.arc(cx, cy - 14, 2, 0, Math.PI * 2);
-    ctx.fillStyle = '#5a3e1e';
+    ctx.arc(cx, cy - 10, 2, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
     ctx.fill();
+}
+
+// ── Floorboard X markers ──
+// Called externally — import getFloorboardMarkers if floorboards module exists
+
+let floorboardMarkerFn = null;
+
+export function registerFloorboardMarkers(fn) {
+    floorboardMarkerFn = fn;
+}
+
+function drawFloorboardMarkers(cw, ch) {
+    if (!floorboardMarkerFn) return;
+
+    const markers = floorboardMarkerFn(currentFloor);
+    if (!markers || !markers.length) return;
+
+    ctx.strokeStyle = '#ff6644';
+    ctx.lineWidth = 1.5;
+    const s = 4;
+
+    for (const marker of markers) {
+        const { cx, cy } = worldToCanvas(marker.x, marker.z, cw, ch);
+        ctx.beginPath();
+        ctx.moveTo(cx - s, cy - s);
+        ctx.lineTo(cx + s, cy + s);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(cx + s, cy - s);
+        ctx.lineTo(cx - s, cy + s);
+        ctx.stroke();
+    }
 }
 
 // ── Full render ──
@@ -281,8 +360,15 @@ function renderMap() {
     const w = rect.width;
     const h = rect.height;
 
-    // Clear
-    ctx.clearRect(0, 0, w, h);
+    // Blueprint background
+    ctx.fillStyle = BLUEPRINT_BG;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle grid
+    drawBlueprintGrid(w, h);
+
+    // House elevation at top
+    drawHouseElevation(w, h);
 
     // Draw rooms for current floor
     const roomIds = floorRooms[String(currentFloor)] || [];
@@ -293,6 +379,9 @@ function renderMap() {
         drawRoom(room, roomId, w, h, isCurrent);
     }
 
+    // Floorboard X markers
+    drawFloorboardMarkers(w, h);
+
     // Player marker
     drawPlayerMarker(w, h);
 
@@ -300,7 +389,7 @@ function renderMap() {
     drawGhostDot(w, h);
 }
 
-// ── Animation loop for ghost dot + player pulse ──
+// ── Animation loop ──
 
 function animateMap() {
     if (!mapOpen) return;
@@ -324,6 +413,18 @@ function updateFloorSelector() {
     });
 }
 
+// ── Elevation click → floor select ──
+
+function onElevationClick(canvasY) {
+    const baseY = CANVAS_PAD + ELEVATION_HEIGHT;
+    if (canvasY > baseY) return false;          // below elevation area
+    if (canvasY < CANVAS_PAD) return false;     // above elevation area
+
+    if (canvasY > baseY - 19) { setFloor(0); return true; }        // ground
+    if (canvasY > baseY - 38) { setFloor(1); return true; }        // second
+    setFloor(2); return true;                                        // attic
+}
+
 // ── Room tap → fly to room ──
 
 function onCanvasClick(e) {
@@ -332,6 +433,9 @@ function onCanvasClick(e) {
     const rect = mapCanvas.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
+
+    // Check elevation click first
+    if (onElevationClick(y)) return;
 
     const { wx, wz } = canvasToWorld(x, y, rect.width, rect.height);
 
@@ -344,7 +448,13 @@ function onCanvasClick(e) {
         const b = room.bounds;
         if (wx >= b.x && wx <= b.x + b.width &&
             wz <= b.z && wz >= b.z - b.depth) {
-            // Hit! Close map and transition to room
+
+            // If ghost is in this room, pin it there
+            const ghostRoom = getGhostRoom();
+            if (ghostRoom === roomId) {
+                pinGhostToRoom(roomId, 60000);
+            }
+
             closeMap();
             if (roomId !== gameState.currentRoom) {
                 const entryNode = roomEntryNodes[roomId];
@@ -359,7 +469,9 @@ function onCanvasClick(e) {
 
 function onGoOutside() {
     closeMap();
-    // Reserved for future use — FPV mode only for now
+    if (canReverseFlythrough()) {
+        startReverseFlythrough();
+    }
 }
 
 // ── Open / Close ──
@@ -392,7 +504,6 @@ export function closeMap() {
         mapOverlay.classList.add('hidden');
     }
 
-    // Restore vellum title
     showRoomMenu();
 
     if (ghostAnimFrame) {
@@ -404,7 +515,6 @@ export function closeMap() {
 // ── Init ──
 
 export function initMap() {
-    // Register the map opener so the vellum title can open us
     registerMapOpener(openMap);
 
     // Floor selector buttons
@@ -442,6 +552,4 @@ export function initMap() {
             closeMap();
         }
     });
-
-    console.log('Map module initialized');
 }

@@ -149,6 +149,11 @@ function buildLivingRoom() {
     // Lamp shade
     addAt(g, cylinder(0.18, 0.12, 0.2, 8, porcelain), -8.0, fy + 0.85, -6);
 
+    // Picture frames — living room walls
+    g.add(createPictureFrame('frame-living-1', 'living-room', -13.85, fy + 1.8, -2, Math.PI / 2, 0.6, 0.8));
+    g.add(createPictureFrame('frame-living-2', 'living-room', -9.5, fy + 2.0, -7.85, 0, 0.5, 0.4));
+    g.add(createPictureFrame('frame-living-3', 'living-room', -7, fy + 1.6, -0.15, Math.PI, 0.7, 0.5));
+
     furnitureGroup.add(g);
 }
 
@@ -164,6 +169,61 @@ const goldLeaf = new THREE.MeshStandardMaterial({
     metalness: 0.8,
     side: THREE.DoubleSide,
 });
+
+// ── Picture Frame System ──
+// Registry of all frames by locationId for photo upload/display.
+// Frames start dark and empty. Uploading a photo turns them gold.
+
+export const frameRegistry = new Map();
+
+function createPictureFrame(locationId, roomId, x, y, z, rotY, width, height) {
+    const group = new THREE.Group();
+    group.name = `frame-${locationId}`;
+    group.userData.type = 'photo';
+    group.userData.frameId = locationId;
+    group.userData.isEmpty = true;
+
+    const fw = 0.08;  // frame border width
+    const fd = 0.05;  // frame depth
+
+    // Dark canvas (empty placeholder)
+    const canvasMat = new THREE.MeshStandardMaterial({
+        color: 0x0c0c12, roughness: 1.0, metalness: 0.0, side: THREE.DoubleSide,
+    });
+    const canvas = new THREE.Mesh(new THREE.PlaneGeometry(width, height), canvasMat);
+    canvas.position.set(0, 0, 0.02);
+    canvas.name = `${locationId}-canvas`;
+    group.add(canvas);
+
+    // Frame borders — dark matte initially
+    const totalW = width + fw * 2;
+    const totalH = height + fw * 2;
+    addAt(group, box(totalW, fw, fd, matteDark), 0, -(height / 2 + fw / 2), 0);
+    addAt(group, box(totalW, fw, fd, matteDark), 0,  (height / 2 + fw / 2), 0);
+    addAt(group, box(fw, totalH, fd, matteDark), -(width / 2 + fw / 2), 0, 0);
+    addAt(group, box(fw, totalH, fd, matteDark),  (width / 2 + fw / 2), 0, 0);
+
+    // Backing
+    addAt(group, box(totalW, totalH, 0.02, matteDark), 0, 0, -0.03);
+
+    group.position.set(x, y, z);
+    if (rotY) group.rotation.y = rotY;
+
+    // Register
+    frameRegistry.set(locationId, { group, canvasMesh: canvas, roomId });
+
+    // Add to interactable group too (clone for raycast)
+    const hitbox = box(totalW, totalH, fd + 0.04, matteDark);
+    hitbox.position.copy(group.position);
+    hitbox.rotation.y = rotY || 0;
+    hitbox.visible = false;
+    hitbox.userData.type = 'photo';
+    hitbox.userData.frameId = locationId;
+    hitbox.userData.isEmpty = true;
+    interactableGroup.add(hitbox);
+
+    return group;
+}
 
 function buildGrandFoyer() {
     const g = new THREE.Group();
@@ -201,75 +261,13 @@ function buildGrandFoyer() {
     // Rug — flat box on floor
     addAt(g, box(3.5, 0.02, 2.5, rugMat), 0, fy + 0.01, -4);
 
-    // ── Hero Painting — grand gold frame on the back wall between staircases ──
-    // This is the focal point visible from the foyer entry.
-    // Positioned high on the back wall (z = -7.85), facing the entrance (+z).
+    // ── Hero Painting — grand frame on the back wall between staircases ──
+    // Large empty frame — the focal point of the foyer. Visitors can upload a photo.
+    g.add(createPictureFrame('foyer-hero', 'grand-foyer', 0, fy + 3.5, -7.85, 0, 2.0, 2.5));
 
-    const heroFrame = new THREE.Group();
-    heroFrame.name = 'foyer-hero-painting';
-    heroFrame.userData.type = 'photo';
-    heroFrame.userData.frameId = 'foyer-hero';
-
-    const heroW = 2.5;   // painting width
-    const heroH = 3.0;   // painting height
-    const heroFrameW = 0.18; // frame border width
-    const heroFrameD = 0.12; // frame depth
-
-    // Dark canvas surface (placeholder — will hold user photo or default)
-    const canvasMat = new THREE.MeshStandardMaterial({
-        color: 0x0c0c12,
-        roughness: 1.0,
-        metalness: 0.0,
-        side: THREE.DoubleSide,
-    });
-    const canvas = new THREE.Mesh(new THREE.PlaneGeometry(heroW, heroH), canvasMat);
-    canvas.position.set(0, 0, 0.03);
-    canvas.name = 'foyer-hero-canvas';
-    heroFrame.add(canvas);
-
-    // Gold ornate frame — four border pieces
-    const fw = heroW + heroFrameW * 2;
-    const fh = heroH + heroFrameW * 2;
-
-    // Bottom rail
-    addAt(heroFrame, box(fw, heroFrameW, heroFrameD, goldLeaf), 0, -(heroH / 2 + heroFrameW / 2), 0);
-    // Top rail
-    addAt(heroFrame, box(fw, heroFrameW, heroFrameD, goldLeaf), 0, (heroH / 2 + heroFrameW / 2), 0);
-    // Left stile
-    addAt(heroFrame, box(heroFrameW, fh, heroFrameD, goldLeaf), -(heroW / 2 + heroFrameW / 2), 0, 0);
-    // Right stile
-    addAt(heroFrame, box(heroFrameW, fh, heroFrameD, goldLeaf), (heroW / 2 + heroFrameW / 2), 0, 0);
-
-    // Corner ornaments — small gold cubes at each corner
-    const cornerSize = 0.22;
-    const cx = heroW / 2 + heroFrameW / 2;
-    const cy = heroH / 2 + heroFrameW / 2;
-    addAt(heroFrame, box(cornerSize, cornerSize, heroFrameD + 0.02, goldLeaf), -cx, -cy, 0);
-    addAt(heroFrame, box(cornerSize, cornerSize, heroFrameD + 0.02, goldLeaf),  cx, -cy, 0);
-    addAt(heroFrame, box(cornerSize, cornerSize, heroFrameD + 0.02, goldLeaf), -cx,  cy, 0);
-    addAt(heroFrame, box(cornerSize, cornerSize, heroFrameD + 0.02, goldLeaf),  cx,  cy, 0);
-
-    // Inner lip — thin gold bevel around the canvas
-    const lipW = 0.06;
-    addAt(heroFrame, box(heroW + lipW, lipW, 0.04, goldLeaf), 0, -(heroH / 2), 0.04);
-    addAt(heroFrame, box(heroW + lipW, lipW, 0.04, goldLeaf), 0, (heroH / 2), 0.04);
-    addAt(heroFrame, box(lipW, heroH, 0.04, goldLeaf), -(heroW / 2), 0, 0.04);
-    addAt(heroFrame, box(lipW, heroH, 0.04, goldLeaf), (heroW / 2), 0, 0.04);
-
-    // Backing board
-    addAt(heroFrame, box(fw, fh, 0.02, matteDark), 0, 0, -0.04);
-
-    // Subtle warm glow behind the painting — as if lit by a picture light
-    const paintingLight = new THREE.PointLight(0xffd080, 3.0, 8, 2.0);
-    paintingLight.position.set(0, heroH / 2 + 0.5, 0.5);
-    heroFrame.add(paintingLight);
-
-    // Position on back wall, centered between staircases
-    heroFrame.position.set(0, fy + 3.5, -7.85);
-    // Facing +z (toward the entrance)
-    // No rotation needed — PlaneGeometry faces +z by default
-
-    g.add(heroFrame);
+    // Additional foyer frames
+    g.add(createPictureFrame('frame-foyer-1', 'grand-foyer', -4.85, fy + 2.0, -3, Math.PI / 2, 0.5, 0.7));
+    g.add(createPictureFrame('frame-foyer-2', 'grand-foyer', 4.85, fy + 2.0, -5, -Math.PI / 2, 0.5, 0.7));
 
     furnitureGroup.add(g);
 }
@@ -1022,4 +1020,77 @@ export function buildFurniture() {
     buildRootCellar();
 
     console.log('Furniture built — 17 rooms furnished');
+}
+
+// ── Picture Frame Placement ──
+// Called separately from buildFurniture() so frames can be placed
+// in both GLTF mode and procedural mode.
+// Frames on all walls — 2-4 per room, dark and empty until photos are uploaded.
+
+export function buildAllFrames() {
+    const f = furnitureGroup;
+
+    // ── Ground Floor ──
+
+    // Living Room (x:-14 to -5, z:0 to -8, fy=0)
+    // Already has 3 frames added in buildLivingRoom if procedural mode
+
+    // Dining Room (x:+5 to +14, z:0 to -8, fy=0)
+    f.add(createPictureFrame('frame-dining-1', 'dining-room', 13.85, 1.8, -3, -Math.PI / 2, 0.6, 0.8));
+    f.add(createPictureFrame('frame-dining-2', 'dining-room', 9.5, 2.0, -0.15, Math.PI, 0.5, 0.4));
+    f.add(createPictureFrame('frame-dining-3', 'dining-room', 7, 1.6, -7.85, 0, 0.7, 0.5));
+
+    // Kitchen (x:-14 to -5, z:-8 to -15, fy=0)
+    f.add(createPictureFrame('frame-kitchen-1', 'kitchen', -13.85, 1.8, -11, Math.PI / 2, 0.5, 0.4));
+    f.add(createPictureFrame('frame-kitchen-2', 'kitchen', -9.5, 2.0, -14.85, 0, 0.6, 0.5));
+
+    // Hallway (x:-5 to +5, z:-8 to -15, fy=0)
+    f.add(createPictureFrame('frame-hallway-1', 'hallway', -4.85, 1.8, -11, Math.PI / 2, 0.4, 0.5));
+    f.add(createPictureFrame('frame-hallway-2', 'hallway', 4.85, 1.8, -12, -Math.PI / 2, 0.4, 0.5));
+
+    // Study (x:+5 to +14, z:-8 to -15, fy=0)
+    f.add(createPictureFrame('frame-study-1', 'study', 13.85, 1.8, -11, -Math.PI / 2, 0.5, 0.7));
+    f.add(createPictureFrame('frame-study-2', 'study', 9.5, 2.0, -14.85, 0, 0.6, 0.5));
+    f.add(createPictureFrame('frame-study-3', 'study', 7, 1.6, -8.15, Math.PI, 0.5, 0.4));
+
+    // Pantry (x:-14 to -10, z:-15 to -18, fy=0)
+    f.add(createPictureFrame('frame-pantry-1', 'pantry', -12, 1.5, -17.85, 0, 0.4, 0.3));
+
+    // ── Upstairs ──
+
+    // Master Bedroom (x:-14 to -5, z:0 to -8, fy=4.5)
+    f.add(createPictureFrame('frame-master-1', 'master-bedroom', -13.85, 6.3, -3, Math.PI / 2, 0.6, 0.8));
+    f.add(createPictureFrame('frame-master-2', 'master-bedroom', -9.5, 6.5, -0.15, Math.PI, 0.5, 0.7));
+    f.add(createPictureFrame('frame-master-3', 'master-bedroom', -7, 6.3, -7.85, 0, 0.5, 0.4));
+
+    // Guest Room (x:+5 to +14, z:0 to -8, fy=4.5)
+    f.add(createPictureFrame('frame-guest-1', 'guest-room', 13.85, 6.3, -3, -Math.PI / 2, 0.5, 0.7));
+    f.add(createPictureFrame('frame-guest-2', 'guest-room', 9.5, 6.5, -7.85, 0, 0.6, 0.5));
+
+    // Children's Room (x:-14 to -5, z:-8 to -13, fy=4.5)
+    f.add(createPictureFrame('frame-children-1', 'childrens-room', -13.85, 6.3, -10, Math.PI / 2, 0.5, 0.5));
+    f.add(createPictureFrame('frame-children-2', 'childrens-room', -9.5, 6.5, -12.85, 0, 0.4, 0.3));
+    f.add(createPictureFrame('frame-children-3', 'childrens-room', -7, 6.0, -8.15, Math.PI, 0.5, 0.4));
+
+    // Sewing Room (x:+5 to +14, z:-8 to -13, fy=4.5)
+    f.add(createPictureFrame('frame-sewing-1', 'sewing-room', 13.85, 6.3, -10, -Math.PI / 2, 0.5, 0.7));
+    f.add(createPictureFrame('frame-sewing-2', 'sewing-room', 9.5, 6.5, -12.85, 0, 0.4, 0.5));
+
+    // Bathroom (x:+5 to +10, z:-13 to -16, fy=4.5)
+    f.add(createPictureFrame('frame-bath-1', 'bathroom', 9.85, 6.3, -14.5, -Math.PI / 2, 0.4, 0.3));
+
+    // Upstairs Hallway (x:-5 to +5, z:0 to -15, fy=4.5)
+    f.add(createPictureFrame('frame-uphall-1', 'upstairs-hallway', -4.85, 6.3, -5, Math.PI / 2, 0.5, 0.6));
+    f.add(createPictureFrame('frame-uphall-2', 'upstairs-hallway', 4.85, 6.3, -10, -Math.PI / 2, 0.5, 0.6));
+
+    // ── Attic ──
+
+    // Attic (x:-7 to +5, z:-1 to -10, fy=8) — sloped ceiling, keep frames low
+    f.add(createPictureFrame('frame-attic-1', 'attic', -6.85, 9.5, -5, Math.PI / 2, 0.5, 0.5));
+    f.add(createPictureFrame('frame-attic-2', 'attic', 0, 9.3, -1.15, Math.PI, 0.6, 0.4));
+
+    // Attic Nook (x:-7 to 0, z:-10 to -13, fy=8)
+    f.add(createPictureFrame('frame-nook-1', 'attic-nook', -6.85, 9.3, -11.5, Math.PI / 2, 0.4, 0.4));
+
+    console.log(`Picture frames placed — ${frameRegistry.size} frames registered`);
 }

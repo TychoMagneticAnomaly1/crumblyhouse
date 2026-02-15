@@ -421,11 +421,20 @@ function updateInteriorGhost(delta) {
 
     // Speed: slower when pausing at windows/interesting spots
     const speedMult = wp.pause ? 0.7 : 1.0;
+
+    // If pinned to a room, don't advance past waypoints in that room
+    const isPinned = pinnedRoom && wp.room === pinnedRoom;
+
     waypointProgress += (delta / wp.duration) * speedMult * GHOST_SPEED;
 
     if (waypointProgress >= 1) {
-        waypointProgress = 0;
-        currentWaypoint = nextIdx;
+        // If pinned and next waypoint leaves the pinned room, hold position
+        if (isPinned && nextWp.room !== pinnedRoom) {
+            waypointProgress = 0.99;
+        } else {
+            waypointProgress = 0;
+            currentWaypoint = nextIdx;
+        }
     }
 
     const t = waypointProgress;
@@ -674,6 +683,22 @@ export function updateGhost(deltaTime) {
 export function getGhostRoom() {
     if (!interiorGhost || !interiorGhost.visible) return null;
     return interiorPath[currentWaypoint].room;
+}
+
+// ── Pin ghost to a room for a duration ──
+// Prevents waypoint advancement while pinned, keeping ghost in the specified room.
+
+let pinnedRoom = null;
+let pinTimer = null;
+
+export function pinGhostToRoom(roomId, durationMs = 60000) {
+    pinnedRoom = roomId;
+    if (pinTimer) clearTimeout(pinTimer);
+    pinTimer = setTimeout(() => { pinnedRoom = null; pinTimer = null; }, durationMs);
+}
+
+export function getGhostPinnedRoom() {
+    return pinnedRoom;
 }
 
 // ── Camera Ghost Tracking ──

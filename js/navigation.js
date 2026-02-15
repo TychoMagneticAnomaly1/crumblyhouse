@@ -4,6 +4,9 @@ import { cameraNodes } from './data/nodes.js';
 import { rooms } from './data/rooms.js';
 import { gameState } from './main.js';
 import { showRoomName, showDescription, showRoomMenu, hideRoomMenu, refreshRoomMenu, registerRoomSelectCallback, registerGoOutsideCallback } from './ui.js';
+import { promptPhotoUpload, showPhotoOptions, frameHasPhoto } from './frames.js';
+import { showNoteReader, showNoteEditor } from './notes.js';
+import { toggleFloorboard } from './floorboards.js';
 
 const gsap = window.gsap;
 
@@ -300,7 +303,7 @@ function handleTap(clientX, clientY) {
         for (const hit of furnitureHits) {
             let obj = hit.object;
             while (obj && obj !== furnitureGroup) {
-                if (obj.userData?.type && ['photo', 'note', 'key'].includes(obj.userData.type)) {
+                if (obj.userData?.type && ['photo', 'note', 'key', 'floorboard'].includes(obj.userData.type)) {
                     handleInteractableClick(obj);
                     return;
                 }
@@ -417,13 +420,9 @@ function walkTowardPoint(hitPoint) {
 
     if (dist < 0.5) return; // Too close, don't move
 
-    // Walk up to 3 units toward the point (or less if closer)
-    const walkDist = Math.min(dist - 0.3, 3.0);
-    const nx = dx / dist;
-    const nz = dz / dist;
-
-    let targetX = camera.position.x + nx * walkDist;
-    let targetZ = camera.position.z + nz * walkDist;
+    // Float to exact tap point — ghostly glide
+    let targetX = hitPoint.x;
+    let targetZ = hitPoint.z;
 
     // Soft-clamp to room bounds — keeps player inside but allows doorway passage
     const currentRoom = rooms[gameState.currentRoom];
@@ -434,11 +433,11 @@ function walkTowardPoint(hitPoint) {
         targetZ = Math.max(b.z - b.depth + margin, Math.min(b.z - margin, targetZ));
     }
 
-    // Calculate actual walk distance after clamping
+    // Calculate actual float distance after clamping
     const actualDx = targetX - camera.position.x;
     const actualDz = targetZ - camera.position.z;
     const actualDist = Math.sqrt(actualDx * actualDx + actualDz * actualDz);
-    if (actualDist < 0.2) return; // Barely any movement after clamping
+    if (actualDist < 0.2) return;
 
     gameState.isTransitioning = true;
 
@@ -447,8 +446,8 @@ function walkTowardPoint(hitPoint) {
     gsap.to(proxy, {
         x: targetX,
         z: targetZ,
-        duration: Math.max(0.4, actualDist * 0.3), // Speed: ~3 units/sec, min 0.4s
-        ease: 'power2.inOut',
+        duration: Math.max(0.6, actualDist * 0.4), // ~2.5 units/sec, ghostly pace
+        ease: 'power3.inOut',  // Inertial ghost float
         onUpdate: () => {
             camera.position.x = proxy.x;
             camera.position.z = proxy.z;
@@ -563,6 +562,8 @@ function handleInteractableClick(object) {
         inspectObject(target);
     } else if (type === 'key') {
         pickUpKey(target);
+    } else if (type === 'floorboard') {
+        toggleFloorboard(target.userData.boardId);
     }
 }
 
@@ -629,9 +630,21 @@ function inspectObject(object) {
             lookOffset.x = Math.atan2(-_dir.x, -_dir.z);
             lookOffset.y = Math.asin(Math.max(-1, Math.min(1, _dir.y)));
 
-            // Show description
-            if (object.userData.type === 'note') {
+            // Show description or interactive UI
+            if (object.userData.type === 'note' && object.userData.noteId) {
+                // User-placed note — show reader with edit/delete
+                showNoteReader(object.userData.noteId);
+            } else if (object.userData.type === 'note') {
                 showDescription('A note, yellowed with age. The handwriting is urgent, slanting.');
+            } else if (object.userData.type === 'photo' && object.userData.frameId) {
+                const fid = object.userData.frameId;
+                if (frameHasPhoto(fid)) {
+                    showPhotoOptions(fid);
+                } else {
+                    showDescription('An empty frame. Tap to place a photograph.');
+                    // Delayed prompt so description shows first
+                    setTimeout(() => promptPhotoUpload(fid), 800);
+                }
             } else if (object.userData.type === 'photo') {
                 showDescription('A portrait stares back at you. The eyes follow, unblinking.');
             }
@@ -692,18 +705,62 @@ function returnFromInspect() {
 function pickUpKey(keyObject) {
     if (gameState.inventory.includes('skeleton-key')) return;
     gameState.inventory.push('skeleton-key');
-    showDescription('You pick up a heavy iron key. It feels important.');
+    gameState.isTransitioning = true;
+    gameState.inputEnabled = false;
 
-    // Hide the key mesh and nearby glow light
+    // Get key's world position
+    const keyWorldPos = new THREE.Vector3();
+    keyObject.getWorldPosition(keyWorldPos);
+
+    // Clone the key group for animation (detach from parent hierarchy)
+    const keyClone = keyObject.clone();
+    keyClone.position.copy(keyWorldPos);
+    scene.add(keyClone);
+
+    // Hide the original key and its glow light
     keyObject.visible = false;
     const parent = keyObject.parent;
     if (parent) {
         parent.children.forEach(child => {
-            if (child.isLight) {
-                child.visible = false;
-            }
+            if (child.isLight) child.visible = false;
         });
     }
+
+    // Target: eye level, 1 unit in front of camera
+    const dir = new THREE.Vector3();
+    camera.getWorldDirection(dir);
+    const examinePos = camera.position.clone().add(dir.multiplyScalar(1.0));
+    examinePos.y = camera.position.y;
+
+    showDescription('You pick up a heavy iron key.');
+
+    // Phase 1: Rise to eye level + scale up (1s)
+    gsap.to(keyClone.position, {
+        x: examinePos.x, y: examinePos.y, z: examinePos.z,
+        duration: 1.0, ease: 'power2.out',
+    });
+    gsap.to(keyClone.scale, {
+        x: 3, y: 3, z: 3,
+        duration: 1.0, ease: 'power2.out',
+    });
+
+    // Phase 2: Slow rotation for examination (2.5s)
+    gsap.to(keyClone.rotation, {
+        y: keyClone.rotation.y + Math.PI * 2,
+        duration: 2.5, ease: 'none', delay: 0.5,
+    });
+
+    // Phase 3: Dissolve away (0.8s, after rotation)
+    gsap.to(keyClone.scale, {
+        x: 0.01, y: 0.01, z: 0.01,
+        duration: 0.8, delay: 2.5, ease: 'power2.in',
+        onComplete: () => {
+            scene.remove(keyClone);
+            gameState.isTransitioning = false;
+            gameState.inputEnabled = true;
+            showDescription('The key feels important. It might unlock something.');
+        },
+    });
 }
 
 // ── Hover cursor change ──
@@ -734,7 +791,7 @@ function updateCursor(event) {
         for (const hit of furnitureHits) {
             let obj = hit.object;
             while (obj && obj !== furnitureGroup) {
-                if (obj.userData?.type && ['photo', 'note', 'key'].includes(obj.userData.type)) {
+                if (obj.userData?.type && ['photo', 'note', 'key', 'floorboard'].includes(obj.userData.type)) {
                     document.body.classList.add('cursor-pointer');
                     return;
                 }

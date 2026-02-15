@@ -1,5 +1,18 @@
 name = "crumbly"
+main = "worker.js"
 compatibility_date = "2024-01-01"
 
-[site]
-bucket = "."
+[assets]
+directory = "."
+
+# Create these with:
+#   wrangler kv namespace create CRUMBLY_KV
+#   wrangler r2 bucket create crumbly-uploads
+
+# [[kv_namespaces]]
+# binding = "CRUMBLY_KV"
+# id = "<paste id from wrangler kv namespace create>"
+
+# [[r2_buckets]]
+# binding = "CRUMBLY_R2"
+# bucket_name = "crumbly-uploads"
