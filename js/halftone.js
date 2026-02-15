@@ -26,7 +26,7 @@ let desatPass = null;
 
 function createFlashlight() {
     // Massive wide spotlight — floods the entire room with warm light
-    flashlightSpot = new THREE.SpotLight(0xffe0b0, 30.0, 60, Math.PI / 2.0, 0.3, 0.6);
+    flashlightSpot = new THREE.SpotLight(0xffe0b0, 8.0, 60, Math.PI / 2.0, 0.3, 0.6);
     flashlightSpot.castShadow = false;
     flashlightSpot.visible = false;
 
@@ -37,7 +37,7 @@ function createFlashlight() {
     scene.add(flashlightTarget);
 
     // Strong ambient fill for interior — see room shapes everywhere
-    ambientInterior = new THREE.AmbientLight(0x2a2530, 0.4);
+    ambientInterior = new THREE.AmbientLight(0x2a2530, 0.7);
     ambientInterior.visible = false;
     scene.add(ambientInterior);
 }
@@ -95,8 +95,8 @@ export function fadeFlashlightUp(duration = 2.0) {
     const proxy = { spotIntensity: 0, ambientIntensity: 0 };
     const gsap = window.gsap;
     gsap.to(proxy, {
-        spotIntensity: 30.0,
-        ambientIntensity: 0.4,
+        spotIntensity: 8.0,
+        ambientIntensity: 0.7,
         duration: duration,
         ease: 'power2.in',
         onUpdate: () => {
@@ -182,8 +182,8 @@ const TiltShiftShader = {
 const VignetteShader = {
     uniforms: {
         tDiffuse: { value: null },
-        darkness: { value: 1.5 },
-        offset: { value: 0.85 },
+        darkness: { value: 0.8 },
+        offset: { value: 0.95 },
     },
     vertexShader: `
         varying vec2 vUv;
@@ -244,7 +244,7 @@ const FilmGrainShader = {
     uniforms: {
         tDiffuse: { value: null },
         time: { value: 0 },
-        intensity: { value: 0.03 },
+        intensity: { value: 0.15 },
     },
     vertexShader: `
         varying vec2 vUv;
@@ -266,8 +266,13 @@ const FilmGrainShader = {
         void main() {
             vec4 texel = texture2D(tDiffuse, vUv);
             float noise = rand(vUv + vec2(time, 0.0)) * 2.0 - 1.0;
-            texel.rgb += noise * intensity;
-            gl_FragColor = texel;
+            // Overlay blend — darkens darks, lightens lights (like film grain)
+            vec3 grain = vec3(noise * 0.5 + 0.5);
+            vec3 result;
+            result.r = texel.r < 0.5 ? 2.0 * texel.r * grain.r : 1.0 - 2.0 * (1.0 - texel.r) * (1.0 - grain.r);
+            result.g = texel.g < 0.5 ? 2.0 * texel.g * grain.g : 1.0 - 2.0 * (1.0 - texel.g) * (1.0 - grain.g);
+            result.b = texel.b < 0.5 ? 2.0 * texel.b * grain.b : 1.0 - 2.0 * (1.0 - texel.b) * (1.0 - grain.b);
+            gl_FragColor = vec4(mix(texel.rgb, result, intensity), texel.a);
         }
     `,
 };
@@ -281,12 +286,12 @@ export function createHalftoneComposer(renderer, sceneRef, cameraRef) {
     const renderPass = new RenderPass(sceneRef, cameraRef);
     composer.addPass(renderPass);
 
-    // 2. Bloom — ethereal sunset glow + flashlight highlights
+    // 2. Bloom — sun glow spread + ethereal ghost glow
     const bloomPass = new UnrealBloomPass(
         new THREE.Vector2(window.innerWidth, window.innerHeight),
-        0.3,    // strength — subtle ethereal
-        0.6,    // radius — soft spread
-        0.5     // threshold — only brightest areas
+        1.0,    // strength — sun core spreads naturally
+        1.0,    // radius — soft spread
+        0.5     // threshold — catches sun mid glow layer
     );
     composer.addPass(bloomPass);
 

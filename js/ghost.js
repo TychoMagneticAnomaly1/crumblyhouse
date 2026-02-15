@@ -7,18 +7,105 @@
 import * as THREE from 'three';
 import { ghostGroup, exteriorGroup, houseGroup, camera } from './scene.js';
 
+// ── Ethereal Ghost Shader ──
+// Procedural noise dissolves the ghost edges into wispy tendrils.
+// Vertex colors still control the top-to-bottom fade.
+
+const etherealVertexShader = `
+    attribute vec3 color;
+    varying vec3 vColor;
+    varying vec3 vLocalPos;
+    varying vec3 vWorldPos;
+
+    void main() {
+        vColor = color;
+        vLocalPos = position;
+        vec4 worldPos = modelMatrix * vec4(position, 1.0);
+        vWorldPos = worldPos.xyz;
+        gl_Position = projectionMatrix * viewMatrix * worldPos;
+    }
+`;
+
+const etherealFragmentShader = `
+    uniform float time;
+    uniform float opacity;
+    uniform vec3 ghostColor;
+    uniform float noiseScale;
+    uniform float dissolveAmount;
+
+    varying vec3 vColor;
+    varying vec3 vLocalPos;
+    varying vec3 vWorldPos;
+
+    // Compact 3D hash noise
+    float hash(vec3 p) {
+        p = fract(p * vec3(443.897, 441.423, 437.195));
+        p += dot(p, p.yzx + 19.19);
+        return fract((p.x + p.y) * p.z);
+    }
+
+    float noise3D(vec3 p) {
+        vec3 i = floor(p);
+        vec3 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f); // smoothstep
+
+        return mix(
+            mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x),
+                mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+            mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x),
+                mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y),
+            f.z
+        );
+    }
+
+    float fbm(vec3 p) {
+        float value = 0.0;
+        float amp = 0.5;
+        for (int i = 0; i < 3; i++) {
+            value += amp * noise3D(p);
+            p *= 2.1;
+            amp *= 0.5;
+        }
+        return value;
+    }
+
+    void main() {
+        float brightness = vColor.r; // vertex color encodes height fade
+
+        // Sample noise at world position — scrolls upward over time for rising mist
+        vec3 noisePos = vWorldPos * noiseScale + vec3(0.0, time * 0.4, time * 0.15);
+        float n = fbm(noisePos);
+
+        // Radial distance from cylinder axis (in local space)
+        float radial = length(vLocalPos.xz);
+        // Normalized height (0=bottom, 1=top of cylinder)
+        float height = (vLocalPos.y + 1.2) / 2.4;
+
+        // Edge dissolve — wispy at outer edges, gentle fade at bottom
+        float edgeFade = smoothstep(0.35, 0.08, radial); // cylinder outer edge fades
+        float dissolveThreshold = dissolveAmount + (1.0 - height) * 0.1 + (1.0 - edgeFade) * 0.2;
+
+        // Noise-driven alpha with soft falloff
+        float noiseAlpha = smoothstep(dissolveThreshold - 0.15, dissolveThreshold + 0.15, n);
+
+        // Combine: vertex brightness fade * noise dissolve * base opacity
+        float alpha = brightness * noiseAlpha * opacity;
+
+        // Discard fully transparent fragments
+        if (alpha < 0.01) discard;
+
+        // Subtle inner glow — not too bright
+        float glow = 0.9 + noiseAlpha * 0.2;
+        vec3 color = ghostColor * brightness * glow;
+
+        gl_FragColor = vec4(color, alpha);
+    }
+`;
+
 // ── Create ghost — a fading glow, no visible feet or solid form ──
 
 function createGhostSheet() {
     const group = new THREE.Group();
-
-    const mat = new THREE.MeshBasicMaterial({
-        color: 0xb0d0ff,
-        transparent: true,
-        opacity: 0.25,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-    });
 
     // Body — tapered wisp that fades toward the bottom, no feet
     // Vertex colors fade opacity from top (brighter) to bottom (invisible)
@@ -30,16 +117,30 @@ function createGhostSheet() {
         const y = bodyGeo.attributes.position.getY(i);
         // Normalize: -1.2 (bottom) to +1.2 (top)
         const t = (y + 1.2) / 2.4; // 0=bottom, 1=top
-        // Bottom fades to nothing, top is brightest
-        const brightness = t * t; // quadratic fade — bottom vanishes
+        // Visible all the way to the ground — bright top, softer bottom
+        const brightness = 0.3 + t * 0.7; // linear with floor — bottom still visible
         colors[i * 3] = brightness;
         colors[i * 3 + 1] = brightness;
         colors[i * 3 + 2] = brightness;
     }
     bodyGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
-    const bodyMat = mat.clone();
-    bodyMat.vertexColors = true;
+    // Ethereal ShaderMaterial — noise dissolve for wispy edges
+    const bodyMat = new THREE.ShaderMaterial({
+        uniforms: {
+            time: { value: 0 },
+            opacity: { value: 0.55 },
+            ghostColor: { value: new THREE.Color(0xccddff) },
+            noiseScale: { value: 3.0 },
+            dissolveAmount: { value: 0.3 },
+        },
+        vertexShader: etherealVertexShader,
+        fragmentShader: etherealFragmentShader,
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+    });
+
     const body = new THREE.Mesh(bodyGeo, bodyMat);
     body.position.y = 1.2;
     group.add(body);
@@ -48,13 +149,42 @@ function createGhostSheet() {
     const positions = bodyGeo.attributes.position;
     body.userData.origPositions = new Float32Array(positions.array);
 
-    // Bright glow — spills through doorways into adjacent rooms
-    const light = new THREE.PointLight(0x88b8ff, 8.0, 25);
-    light.position.set(0, 1.5, 0.3);
+    // ── Pinprick heart core — tiny intense point of light ──
+    const heartGeo = new THREE.SphereGeometry(0.04, 12, 12);
+    const heartMat = new THREE.MeshBasicMaterial({
+        color: 0xeef4ff,
+        transparent: true,
+        opacity: 1.0,
+        fog: false,
+        depthWrite: false,
+    });
+    const heart = new THREE.Mesh(heartGeo, heartMat);
+    heart.position.set(0, 1.4, 0);
+    group.add(heart);
+
+    // Tight soft halo — bloom catches this for the glow spread
+    const haloGeo = new THREE.SphereGeometry(0.12, 12, 12);
+    const haloMat = new THREE.MeshBasicMaterial({
+        color: 0xbbddff,
+        transparent: true,
+        opacity: 0.65,
+        fog: false,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+    });
+    const halo = new THREE.Mesh(haloGeo, haloMat);
+    halo.position.set(0, 1.4, 0);
+    group.add(halo);
+
+    // Concentrated point light — bright near source, falls off with distance squared
+    const light = new THREE.PointLight(0x99ccff, 40.0, 30, 2.0);
+    light.position.set(0, 1.4, 0);
     group.add(light);
 
     group.userData.bodyMesh = body;
     group.userData.light = light;
+    group.userData.heart = heart;
+    group.userData.halo = halo;
 
     return group;
 }
@@ -63,6 +193,33 @@ function createGhostSheet() {
 function animateSheet(group, time) {
     const body = group.userData.bodyMesh;
     if (!body) return;
+
+    // Pulse the pinprick heart — stays bright, subtle throb
+    const heart = group.userData.heart;
+    const halo = group.userData.halo;
+    if (heart) {
+        const pulse = 0.85 + Math.sin(time * 2.0) * 0.15;
+        heart.material.opacity = pulse;
+    }
+    if (halo) {
+        const haloPulse = 0.35 + Math.sin(time * 2.0 + 0.5) * 0.15;
+        halo.material.opacity = haloPulse;
+        halo.scale.setScalar(1.0 + Math.sin(time * 1.5) * 0.15);
+    }
+
+    // Shimmer the point light — flickering pinprick casting onto walls/floor
+    const light = group.userData.light;
+    if (light) {
+        const flicker = Math.sin(time * 3.2) * 0.3
+            + Math.sin(time * 5.7 + 1.0) * 0.2
+            + Math.sin(time * 1.1) * 0.15;
+        light.intensity = 35.0 + flicker * 18.0;
+    }
+
+    // Update ethereal shader time
+    if (body.material.uniforms) {
+        body.material.uniforms.time.value = time;
+    }
 
     const positions = body.geometry.attributes.position;
     const orig = body.userData.origPositions;
@@ -95,15 +252,15 @@ function animateSheet(group, time) {
 let exteriorGhosts = [];
 let extTimes = [0, 0];
 
-const EXT_START_Z = 70;
+const EXT_START_Z = 25; // start close — already on the walkway when camera arrives
 const EXT_END_Z = 1;
-const EXT_CYCLE = 20;
-const GHOST_SPACING = 6; // seconds — ghost 2 starts 6s after ghost 1
+const EXT_CYCLE = 30; // slow float — ghosts drift toward the door
+const GHOST_SPACING = 2; // seconds — ghost 2 follows close behind
 
 function createExteriorGhosts() {
     for (let i = 0; i < 2; i++) {
         const ghost = createGhostSheet();
-        ghost.position.set(i === 0 ? -0.4 : 0.4, 1.0, EXT_START_Z);
+        ghost.position.set(i === 0 ? -0.5 : 0.5, 1.0, EXT_START_Z);
         ghost.visible = true;
         exteriorGroup.add(ghost);
         exteriorGhosts.push(ghost);
@@ -136,15 +293,13 @@ function updateExteriorGhosts(delta) {
 
         const cycleT = Math.min(extTimes[i] / EXT_CYCLE, 1.0);
 
-        // Smooth easing — starts slow, steady middle, slows at door
-        const t = cycleT < 0.5
-            ? 2 * cycleT * cycleT
-            : 1 - Math.pow(-2 * cycleT + 2, 2) / 2;
+        // Very slow ease — ghosts float gently, decelerating near the door
+        const t = 1 - Math.pow(1 - cycleT, 3); // cubic ease-out — slow near end
 
         const z = EXT_START_Z + (EXT_END_Z - EXT_START_Z) * t;
 
-        // Smooth glide along the walkway — no bobbing or sway
-        const sideOffset = i === 0 ? -0.4 : 0.4;
+        // Slow drift along the walkway — side by side
+        const sideOffset = i === 0 ? -0.5 : 0.5;
 
         ghost.position.z = z;
         ghost.position.x = sideOffset;
@@ -159,14 +314,11 @@ function updateExteriorGhosts(delta) {
         // Face toward the house
         ghost.rotation.y = Math.PI;
 
-        // Fade in at start, fade out near the door
-        const fadeIn = Math.min(cycleT * 6, 1);
+        // Gentle fade in over first few seconds, fade out near the door
+        const fadeIn = Math.min(extTimes[i] / 3.0, 1); // 3s fade in
         const fadeOut = cycleT > 0.85 ? Math.max(0, (1 - cycleT) / 0.15) : 1;
         const opacity = fadeIn * fadeOut;
         setGhostOpacity(ghost, opacity);
-
-        const light = ghost.userData.light;
-        if (light) light.intensity = 6.0 + Math.sin(extTimes[i] * 0.8) * 3.0;
 
         animateSheet(ghost, extTimes[i] + i * 5); // offset so sheets ripple differently
 
@@ -342,10 +494,7 @@ function updateInteriorGhost(delta) {
     const pulse = 0.35 + Math.sin(intTime * 0.8) * 0.1;
     setGhostOpacity(interiorGhost, pulse / 0.4); // normalize so body=pulse, head=pulse+0.15
 
-    const light = interiorGhost.userData.light;
-    if (light) light.intensity = 8.0 + Math.sin(intTime * 1.0) * 3.0;
-
-    // Animate cloth ripple
+    // Animate cloth ripple + light shimmer
     animateSheet(interiorGhost, intTime);
 }
 
@@ -353,7 +502,17 @@ function updateInteriorGhost(delta) {
 
 function setGhostOpacity(ghost, factor) {
     const body = ghost.userData.bodyMesh;
-    if (body) body.material.opacity = factor * 0.25;
+    if (body) {
+        if (body.material.uniforms) {
+            body.material.uniforms.opacity.value = factor * 0.55;
+        } else {
+            body.material.opacity = factor * 0.55;
+        }
+    }
+    const heart = ghost.userData.heart;
+    if (heart) heart.material.opacity = factor * 1.0;
+    const halo = ghost.userData.halo;
+    if (halo) halo.material.opacity = factor * 0.65;
 }
 
 // Lerp between two angles (handles wrapping)

@@ -4,7 +4,7 @@ import { exteriorGroup, interactableGroup } from './scene.js';
 // ── Materials ──
 // Single dark grey tone — ethereal haunted silhouette
 
-const darkGrey = new THREE.MeshStandardMaterial({ color: 0x1a1a1f, roughness: 0.95, side: THREE.DoubleSide });
+const darkGrey = new THREE.MeshStandardMaterial({ color: 0x0a0a0f, roughness: 0.95, side: THREE.DoubleSide });
 const wallMat = darkGrey;
 const trimMat = darkGrey;
 const roofMat = darkGrey;
@@ -606,7 +606,7 @@ function buildGround(group) {
 
     const ground = new THREE.Mesh(
         groundGeo,
-        new THREE.MeshStandardMaterial({ color: 0x2a2520, roughness: 1.0, metalness: 0 })
+        new THREE.MeshStandardMaterial({ color: 0x151210, roughness: 1.0, metalness: 0 })
     );
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = -0.01;
@@ -949,7 +949,95 @@ function buildVines(group) {
 // ── Sunset Sun & Light Rays ──
 // A glowing sun disc on the horizon behind the house, with volumetric light cones
 
-// No sun disc or light rays — just keep the warm directional backlight from scene.js
+function buildSunGlow(group) {
+    // Large soft sun glow behind the house — visible through and above the roofline
+    // Positioned low on the horizon, directly behind the house center
+    // Hybrid fog approach: core punches through, outer layers blend with milky fog
+
+    // Inner bright core — the sun itself, brightest point, punches through fog
+    const coreGeo = new THREE.CircleGeometry(8, 48);
+    const coreMat = new THREE.MeshBasicMaterial({
+        color: 0xffdd99,
+        transparent: true,
+        opacity: 1.0,
+        fog: false,  // sun core visible through fog — anchor of brightness
+        side: THREE.DoubleSide,
+        depthWrite: false,
+    });
+    const core = new THREE.Mesh(coreGeo, coreMat);
+    core.position.set(0, 4, -32);
+    group.add(core);
+
+    // Middle glow — warm intense halo, also punches through
+    const midGeo = new THREE.CircleGeometry(25, 48);
+    const midMat = new THREE.MeshBasicMaterial({
+        color: 0xffbb66,
+        transparent: true,
+        opacity: 0.5,
+        fog: false,  // intense glow layer — visible through fog
+        side: THREE.DoubleSide,
+        depthWrite: false,
+    });
+    const mid = new THREE.Mesh(midGeo, midMat);
+    mid.position.set(0, 5, -34);
+    group.add(mid);
+
+    // Outer diffuse glow — wide warm wash, blends into milky fog
+    const outerGeo = new THREE.CircleGeometry(60, 48);
+    const outerMat = new THREE.MeshBasicMaterial({
+        color: 0xeebb77,
+        transparent: true,
+        opacity: 0.3,
+        fog: true,  // softened by fog — natural transition
+        side: THREE.DoubleSide,
+        depthWrite: false,
+    });
+    const outer = new THREE.Mesh(outerGeo, outerMat);
+    outer.position.set(0, 7, -38);
+    group.add(outer);
+
+    // Extra-wide atmospheric wash — creamy milky transition into fog
+    const atmosGeo = new THREE.CircleGeometry(90, 48);
+    const atmosMat = new THREE.MeshBasicMaterial({
+        color: 0xddcc99,
+        transparent: true,
+        opacity: 0.15,
+        fog: true,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+    });
+    const atmos = new THREE.Mesh(atmosGeo, atmosMat);
+    atmos.position.set(0, 8, -42);
+    group.add(atmos);
+
+    // Subtle light rays — soft, fog-diffused
+    const rayMat = new THREE.MeshBasicMaterial({
+        color: 0xeebb77,
+        transparent: true,
+        opacity: 0.1,
+        fog: true,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+    });
+
+    for (let i = 0; i < 5; i++) {
+        const angle = ((i / 4) - 0.5) * 1.0;
+        const rayWidth = 3 + Math.random() * 3;
+        const rayHeight = 15 + Math.random() * 10;
+        const rayGeo = new THREE.PlaneGeometry(rayWidth, rayHeight);
+
+        const ray = new THREE.Mesh(rayGeo, rayMat);
+        ray.position.set(
+            Math.sin(angle) * 12,
+            rayHeight * 0.35 + 3,
+            -30 - Math.random() * 5
+        );
+        ray.rotation.z = -angle * 0.3;
+        ray.rotation.y = angle * 0.1;
+        group.add(ray);
+    }
+}
 
 // ═══════════════════════════════════════════════════════════════
 // BUILD EVERYTHING
@@ -971,6 +1059,7 @@ export function buildExterior() {
     buildForestTrees(exteriorGroup);
     buildShrubs(exteriorGroup);
     buildVines(exteriorGroup);
+    buildSunGlow(exteriorGroup);
 
     const door = buildFrontDoor(exteriorGroup);
 

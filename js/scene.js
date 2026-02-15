@@ -3,8 +3,8 @@ import * as THREE from 'three';
 // ── Scene Setup ──
 
 export const scene = new THREE.Scene();
-// Warm sunset sky — golden hour fog
-scene.background = new THREE.Color(0xF6F1E7);
+// Bright warm misty sky — golden sunset haze
+scene.background = new THREE.Color(0xc4b8a4);
 
 // ── Camera ──
 
@@ -21,22 +21,26 @@ camera.lookAt(0, 3, 0);
 // Sunset behind the house — warm golden backlight through fog.
 // House reads as a dark silhouette rimmed with golden light.
 
-// Minimal ambient — house reads as a dark silhouette against the sunset
-export const ambientLight = new THREE.AmbientLight(0x607080, 0.08);
+// Soft ambient — diffuse foggy light, house still reads as silhouette
+export const ambientLight = new THREE.AmbientLight(0x908878, 0.08);
 scene.add(ambientLight);
 
-// Strong sunset backlight — warm golden glow from behind the house
-// House is a dark silhouette rimmed with golden light
-export const directionalLight = new THREE.DirectionalLight(0xffb060, 1.0);
+// Gentle sunset backlight — warm glow from behind the house
+export const directionalLight = new THREE.DirectionalLight(0xffb060, 0.8);
 directionalLight.position.set(0, 3, -25); // Low behind the house — sunset angle
 directionalLight.castShadow = false;
 scene.add(directionalLight);
 
-// Secondary warm fill from behind — higher, broader
+// Secondary warm fill from behind — warmer sunset wash
 const sunsetFill = new THREE.DirectionalLight(0xffa040, 0.5);
 sunsetFill.position.set(5, 12, -30);
 sunsetFill.castShadow = false;
 scene.add(sunsetFill);
+
+// Hemisphere light — warm sky tint from above, dark ground below
+// Makes fog feel sun-kissed without adding directional contrast
+const hemiLight = new THREE.HemisphereLight(0xffcc88, 0x151210, 0.15);
+scene.add(hemiLight);
 
 // ── Groups for organized raycasting ──
 

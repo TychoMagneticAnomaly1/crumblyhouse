@@ -26,8 +26,8 @@ let introSpinning = false;
 let spinAngle = 0; // camera orbit angle around the house
 
 // ── Intro Sequence ──
-// Camera auto-flies from far back (z=80) toward the house like a helicopter.
-// House emerges from fog. Then slow spin begins. Title stays visible.
+// Camera flies in from behind the ghosts, following them toward the house.
+// Pauses at a vantage point as they approach, then begins slow orbit.
 
 export function startIntro() {
     const proxy = {
@@ -47,26 +47,39 @@ export function startIntro() {
         },
     });
 
-    // Phase 1: Fly over the wooded hills — camera well above treetops
-    // House is lost in distant fog, landscape fills the view
+    // Phase 1: Fly in from far behind the ghosts — same direction they're walking
+    // Camera descends from high and far, closing in behind the pair
     tl.to(proxy, {
-        px: 0.5, py: 10, pz: 55,
-        lx: 0, ly: 3, lz: 30,
-        duration: 7,
-        ease: 'none',
+        px: 0, py: 10, pz: 50,
+        lx: 0, ly: 2, lz: 30,
+        duration: 6,
+        ease: 'power1.out',
         onUpdate: () => {
             camera.position.set(proxy.px, proxy.py, proxy.pz);
             camera.lookAt(proxy.lx, proxy.ly, proxy.lz);
         },
     });
 
-    // Phase 2: Approach the house — it emerges from the fog as a dark entity
-    // Land in front of all forest trees (z=22), close enough to see the house clearly
+    // Phase 2: Settle behind and above, looking down at the ghosts and house
+    // Pause here — ghosts continue walking toward the door
     tl.to(proxy, {
-        px: 0, py: 5, pz: 22,
-        lx: 0, ly: 3, lz: 0,
+        px: 0, py: 8, pz: 30,
+        lx: 0, ly: 2, lz: 0,
+        duration: 5,
+        ease: 'power2.out',
+        onUpdate: () => {
+            camera.position.set(proxy.px, proxy.py, proxy.pz);
+            camera.lookAt(proxy.lx, proxy.ly, proxy.lz);
+        },
+    });
+
+    // Phase 3: Hold — watch the ghosts approach the house from this vantage
+    // Camera drifts very slightly as the ghosts enter
+    tl.to(proxy, {
+        px: 0, py: 8, pz: 28,
+        lx: 0, ly: 3, lz: -2,
         duration: 6,
-        ease: 'power1.out',
+        ease: 'none',
         onUpdate: () => {
             camera.position.set(proxy.px, proxy.py, proxy.pz);
             camera.lookAt(proxy.lx, proxy.ly, proxy.lz);
@@ -75,11 +88,11 @@ export function startIntro() {
 }
 
 // Called every frame — slow orbit around the house (title still visible)
-// Camera circles at fixed distance so the house stays evenly framed.
-const ORBIT_CENTER = { x: 0, y: 4, z: -5 }; // center of the house
-const ORBIT_RADIUS = 27; // distance from center (matches intro landing)
-const ORBIT_HEIGHT = 5;  // camera Y
-const ORBIT_SPEED = 0.001;
+// Camera circles at fixed distance, higher up, looking down at the house.
+const ORBIT_CENTER = { x: 0, y: 3, z: -5 }; // center of the house (ground level)
+const ORBIT_RADIUS = 33; // distance from center — further out to show full scene
+const ORBIT_HEIGHT = 8;  // camera Y — higher, looking down at angle
+const ORBIT_SPEED = 0.0008;
 
 export function updateIntroSpin() {
     if (introSpinning && !isFlying) {
@@ -127,59 +140,47 @@ function buildRailWaypoints() {
         rotateFrom: currentRot,
         rotateTo: targetRot,
         waypoints: [
-            // ── APPROACH — descend toward front door ──
-            // Start position (in front of forest trees at z=22)
-            { pos: [camPos.x, camPos.y, camPos.z], look: [0, 4, camPos.z - 20], t: 0 },
-            // Descend toward the house
-            { pos: [0.3, 3.5, 18], look: [0, 4, 5], t: 4 },
-            // Walking up toward the porch
-            { pos: [0.2, 2.0, 12], look: [0, 3.5, 2], t: 9 },
+            // ── APPROACH — descend from orbit vantage toward front door ──
+            { pos: [camPos.x, camPos.y, camPos.z], look: [0, 3, camPos.z - 20], t: 0 },
+            // Descend toward the house from higher vantage
+            { pos: [0.3, 5, 20], look: [0, 3.5, 5], t: 4 },
+            // Continue descent toward the porch
+            { pos: [0.2, 3, 14], look: [0, 3.5, 2], t: 8 },
             // On the porch, looking at the front door
-            { pos: [0.1, 1.8, 5], look: [0, 2.5, 0], t: 11, event: 'showInterior' },
+            { pos: [0.1, 1.8, 5], look: [0, 2.5, 0], t: 13, event: 'showInterior' },
             // At the front door
-            { pos: [0, GROUND_EYE, 2.5], look: [0, 2, -2], t: 13, event: 'enterHouse' },
+            { pos: [0, GROUND_EYE, 2.5], look: [0, 2, -2], t: 15, event: 'enterHouse' },
 
             // ── FOYER — step inside, look up at double-height ceiling ──
-            { pos: [0, GROUND_EYE, 0], look: [0, 5, -4], t: 15, roomName: 'The Grand Foyer' },
+            { pos: [0, GROUND_EYE, 0], look: [0, 5, -4], t: 17, roomName: 'The Grand Foyer' },
 
             // ── STAIRCASE PAUSE — the one stop ──
-            // Approach the base of the grand staircase
-            { pos: [0, GROUND_EYE, -2], look: [0, 4.5, -5], t: 17 },
-            // Stop here — slowly look left at the living room doorway
-            { pos: [0, GROUND_EYE, -2], look: [-6, GROUND_EYE + 0.5, -3], t: 20 },
-            // Turn right — look at dining room doorway
-            { pos: [0, GROUND_EYE, -2], look: [6, GROUND_EYE + 0.5, -3], t: 23 },
-            // Look up at the staircase rising above
-            { pos: [0, GROUND_EYE, -2], look: [0, 5, -6], t: 25 },
+            { pos: [0, GROUND_EYE, -2], look: [0, 4.5, -5], t: 19 },
+            { pos: [0, GROUND_EYE, -2], look: [-6, GROUND_EYE + 0.5, -3], t: 22 },
+            { pos: [0, GROUND_EYE, -2], look: [6, GROUND_EYE + 0.5, -3], t: 25 },
+            { pos: [0, GROUND_EYE, -2], look: [0, 5, -6], t: 27 },
 
-            // ── CLIMBING GRAND STAIRCASE — continuous motion ──
-            { pos: [0, 2.0, -3], look: [0, 4.5, -6], t: 27 },
-            { pos: [0, 3.0, -4.2], look: [0, 5, -7], t: 29 },
-            { pos: [0, 4.0, -5.5], look: [0, 5.5, -7.5], t: 31 },
-            // Landing at top
-            { pos: [0, 5.5, -7], look: [0, UPPER_EYE, -9], t: 33 },
+            // ── CLIMBING GRAND STAIRCASE ──
+            { pos: [0, 2.0, -3], look: [0, 4.5, -6], t: 29 },
+            { pos: [0, 3.0, -4.2], look: [0, 5, -7], t: 31 },
+            { pos: [0, 4.0, -5.5], look: [0, 5.5, -7.5], t: 33 },
+            { pos: [0, 5.5, -7], look: [0, UPPER_EYE, -9], t: 35 },
 
-            // ── UPSTAIRS HALLWAY — glide through ──
-            { pos: [0, UPPER_EYE, -8], look: [-3, UPPER_EYE, -6], t: 35, roomName: 'The Upstairs Hallway' },
-            // Look down the hallway
-            { pos: [0, UPPER_EYE, -10], look: [0, 7.5, -13], t: 37 },
-            // Approach attic stairs
-            { pos: [0, UPPER_EYE, -12.5], look: [0, 8, -10], t: 39 },
+            // ── UPSTAIRS HALLWAY ──
+            { pos: [0, UPPER_EYE, -8], look: [-3, UPPER_EYE, -6], t: 37, roomName: 'The Upstairs Hallway' },
+            { pos: [0, UPPER_EYE, -10], look: [0, 7.5, -13], t: 39 },
+            { pos: [0, UPPER_EYE, -12.5], look: [0, 8, -10], t: 41 },
 
             // ── CLIMBING ATTIC STAIRS ──
-            { pos: [0, 7.0, -11.5], look: [0, 9, -9], t: 41 },
-            { pos: [0, 8.5, -10], look: [1, 9.5, -7], t: 43 },
+            { pos: [0, 7.0, -11.5], look: [0, 9, -9], t: 43 },
+            { pos: [0, 8.5, -10], look: [1, 9.5, -7], t: 45 },
 
-            // ── ATTIC — emerge and glide to photo ──
-            { pos: [0, ATTIC_EYE, -5], look: [-3, 9.2, -7], t: 45, roomName: 'The Attic' },
-            // Pan across
-            { pos: [0.5, ATTIC_EYE, -5.5], look: [3, 9, -7.5], t: 48 },
-            // Notice chimney area
-            { pos: [1.5, ATTIC_EYE, -6], look: [3, 8.5, -7], t: 50 },
-            // Walk toward the photo frame
-            { pos: [2, ATTIC_EYE, -6.2], look: [3, 8.5, -7], t: 52 },
-            // Land on photo — crouch slightly, focus on the frame
-            { pos: [2.5, 9.2, -6.2], look: [3, 8.2, -6.95], t: 55, event: 'landOnPhoto' },
+            // ── ATTIC ──
+            { pos: [0, ATTIC_EYE, -5], look: [-3, 9.2, -7], t: 47, roomName: 'The Attic' },
+            { pos: [0.5, ATTIC_EYE, -5.5], look: [3, 9, -7.5], t: 50 },
+            { pos: [1.5, ATTIC_EYE, -6], look: [3, 8.5, -7], t: 52 },
+            { pos: [2, ATTIC_EYE, -6.2], look: [3, 8.5, -7], t: 54 },
+            { pos: [2.5, 9.2, -6.2], look: [3, 8.2, -6.95], t: 57, event: 'landOnPhoto' },
         ],
     };
 }
@@ -343,10 +344,10 @@ function buildWindowExitTimeline() {
         },
     });
 
-    // Phase 3: Arc outward to vantage point in front of the trees (4s)
+    // Phase 3: Arc outward to orbit vantage point (4s)
     tl.to(proxy, {
-        px: 0, py: 5, pz: 22,
-        lx: 0, ly: 3, lz: 0,
+        px: 0, py: ORBIT_HEIGHT, pz: ORBIT_CENTER.z + ORBIT_RADIUS,
+        lx: ORBIT_CENTER.x, ly: ORBIT_CENTER.y, lz: ORBIT_CENTER.z,
         duration: 4,
         ease: 'power2.inOut',
         onUpdate: () => {

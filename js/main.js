@@ -29,13 +29,13 @@ export const gameState = {
 // Exterior: ethereal haze — house silhouette visible, far objects dissolve.
 // Interior: dark inky fog.
 
-scene.fog = new THREE.Fog(0xF6F1E7, 10, 55);
+scene.fog = new THREE.Fog(0xc4b8a4, 10, 55);
 
 export function setFogExterior() {
-    scene.fog.color.setHex(0xF6F1E7);
+    scene.fog.color.setHex(0xc4b8a4);
     scene.fog.near = 10;
     scene.fog.far = 55;
-    scene.background.setHex(0xF6F1E7);
+    scene.background.setHex(0xc4b8a4);
 }
 
 export function setFogInterior() {
@@ -100,9 +100,9 @@ function init() {
 
     const exterior = buildWorld();
 
-    // Start far back over rolling terrain — high above treetops, house lost in fog
-    camera.position.set(0, 12, 80);
-    camera.lookAt(0, 3, 0);
+    // Start far behind the ghosts — high up, looking toward the house
+    camera.position.set(0, 14, 85);
+    camera.lookAt(0, 2, 50);
 
     // Initialize halftone post-processing with edge detection
     createHalftoneComposer(renderer, scene, camera);

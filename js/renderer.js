@@ -14,11 +14,10 @@ export const renderer = new THREE.WebGLRenderer({
 
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.setClearColor(0xF6F1E7, 1);
+renderer.setClearColor(0xc4b8a4, 1);
 
-// Modern tone mapping — warm sunset gradients
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.4;
+// No tone mapping — direct color control
+renderer.toneMapping = THREE.NoToneMapping;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 // No shadow maps — relying on ambient + flashlight, no cast shadows
