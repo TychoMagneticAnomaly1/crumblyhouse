@@ -8,12 +8,13 @@
 //    stops 3 feet in. Room title shown. Hands off to FPV.
 
 import * as THREE from 'three';
-import { camera, exteriorGroup, sunLight, ambientLight, dawnFill, hemi, setSunProgress } from './scene.js';
-import { gameState, setFogInterior, setFogSunrise } from './main.js';
+import { camera, exteriorGroup } from './scene.js';
+import { gameState, setFogInterior } from './main.js';
 import { showRoomName, showDescription, hideDescription, hideRoomName, showRoomMenu, hideRoomMenu, refreshRoomMenu } from './ui.js';
 import { cameraNodes } from './data/nodes.js';
 import { rooms, roomEntryNodes } from './data/rooms.js';
 import { showWindowGhost, hideWindowGhost, startExteriorGhosts } from './ghost.js';
+import { mansionGroup } from './model.js';
 
 const gsap = window.gsap;
 
@@ -35,9 +36,6 @@ let hasFlown = false;
 let introComplete = false;
 let introSpinning = false;
 let spinAngle = 0;
-let sunriseProgress = 0;       // 0=pre-dawn, 1=full sunrise
-let orbitStartTime = 0;        // timestamp when orbit began
-const SUNRISE_DURATION = 12;   // seconds for full sunrise during orbit
 
 // ── Vellum Room Title ──
 // Shows the room name in the vellum element (restyled as dark title).
@@ -63,7 +61,7 @@ function hideEntryVellum() {
 
 const ORBIT_CENTER = { x: 0, y: 3, z: -5 };
 const ORBIT_RADIUS = 50;
-const ORBIT_HEIGHT = 12;
+const ORBIT_HEIGHT = 22;
 const ORBIT_SPEED = -0.0006; // negative = clockwise
 
 // ── Intro Sequence ──
@@ -72,13 +70,13 @@ const ORBIT_SPEED = -0.0006; // negative = clockwise
 // Lands at orbit position. Sunrise begins during orbit.
 
 export function startIntro() {
-    // Ghosts start immediately — visible in the dark pre-dawn
+    // Ghosts start walking immediately — they'll be mid-yard by the time orbit starts
     startExteriorGhosts();
 
     const proxy = {
         px: camera.position.x,  // 0
-        py: camera.position.y,  // 25 — high above the trees
-        pz: camera.position.z,  // 160
+        py: camera.position.y,  // 20
+        pz: camera.position.z,  // 130
         lx: 0, ly: 3, lz: 0,   // looking toward house center
     };
 
@@ -86,20 +84,19 @@ export function startIntro() {
         onComplete: () => {
             introComplete = true;
             introSpinning = true;
-            orbitStartTime = performance.now() * 0.001;
             gameState.isTransitioning = false;
 
             // Show "Tap to enter" after camera settles into orbit
             const subline = document.getElementById('title-subline');
             if (subline) subline.classList.add('visible');
 
-            // Window ghost appears partway through the sunrise
+            // Window ghost appears during orbit
             setTimeout(() => showWindowGhost(), 6000);
             setTimeout(() => hideWindowGhost(), 10000);
         },
     });
 
-    // Single phase: fly from z=160 straight to orbit start position
+    // Fly from z=130 to orbit start — long approach through the fog
     tl.to(proxy, {
         px: 0,
         py: ORBIT_HEIGHT,
@@ -127,36 +124,6 @@ export function updateIntroSpin() {
         camera.position.z = ORBIT_CENTER.z + Math.cos(spinAngle) * ORBIT_RADIUS;
         camera.position.y = ORBIT_HEIGHT;
         camera.lookAt(ORBIT_CENTER.x, ORBIT_CENTER.y, ORBIT_CENTER.z);
-
-        // Animate sunrise
-        if (sunriseProgress < 1) {
-            const elapsed = performance.now() * 0.001 - orbitStartTime;
-            sunriseProgress = Math.min(elapsed / SUNRISE_DURATION, 1);
-            const t = sunriseProgress * sunriseProgress; // ease-in — slow start, fast finish
-
-            // Sky gradient
-            setSunProgress(t);
-
-            // Fog color
-            setFogSunrise(t);
-
-            // Directional sun light — dim to full
-            sunLight.intensity = 0.3 + t * 2.2;
-
-            // Ambient — cool dim to warm bright
-            ambientLight.intensity = 0.15 + t * 0.3;
-            ambientLight.color.setHex(t > 0.5 ? 0xaa8866 : 0x8899aa);
-
-            // Fill light brightens
-            dawnFill.intensity = 0.2 + t * 0.3;
-
-            // Hemisphere warms up
-            hemi.intensity = 0.25 + t * 0.4;
-            if (t > 0.4) {
-                hemi.color.setHex(0xffddbb);
-                hemi.groundColor.setHex(0x443322);
-            }
-        }
     }
 }
 
@@ -260,9 +227,14 @@ export function startFlythrough() {
         },
     });
 
-    // Rotate exterior to face front during Phase 1
+    // Rotate exterior + mansion to face front during Phase 1
     if (Math.abs(rotDiff) > 0.01) {
         tl.to(exteriorGroup.rotation, {
+            y: targetRot,
+            duration: 4,
+            ease: 'power2.inOut',
+        }, 0);
+        tl.to(mansionGroup.rotation, {
             y: targetRot,
             duration: 4,
             ease: 'power2.inOut',
@@ -299,11 +271,12 @@ export function startFlythrough() {
         },
     });
 
-    // Phase 3 (8–11s): Through the front door into the foyer — stop at z≈10
+    // Phase 3 (8–12s): Through the front door into the foyer — stop at z≈10
+    // No look-around — camera glides straight in and settles forward.
     tl.to(proxy, {
         px: 0, py: GROUND_EYE, pz: 10,
-        lx: 0, ly: 2.5, lz: 3,
-        duration: 3,
+        lx: 0, ly: 2, lz: 3,
+        duration: 4,
         ease: 'power1.inOut',
         onUpdate: () => {
             camera.position.set(proxy.px, proxy.py, proxy.pz);
@@ -315,41 +288,13 @@ export function startFlythrough() {
 
             // Show room title
             showEntryVellum('The Grand Foyer');
-        },
-    });
 
-    // Phase 4 (11–13s): Brief look around — left then right
-    tl.to(proxy, {
-        lx: -5, ly: 2, lz: 7,
-        duration: 1,
-        ease: 'power2.inOut',
-        onUpdate: () => {
-            camera.lookAt(proxy.lx, proxy.ly, proxy.lz);
-        },
-        onStart: () => {
-            // Ghost walks past the doorway
-            if (typeof triggerGhostDoorwayCallback === 'function') {
-                triggerGhostDoorwayCallback();
-            }
-        },
-    });
-
-    tl.to(proxy, {
-        lx: 5, ly: 2, lz: 7,
-        duration: 1.5,
-        ease: 'power2.inOut',
-        onUpdate: () => {
-            camera.lookAt(proxy.lx, proxy.ly, proxy.lz);
-        },
-    });
-
-    // Phase 5 (13–14s): Settle forward — look into the room
-    tl.to(proxy, {
-        lx: 0, ly: 2, lz: 3,
-        duration: 1,
-        ease: 'power2.inOut',
-        onUpdate: () => {
-            camera.lookAt(proxy.lx, proxy.ly, proxy.lz);
+            // Ghost walks past the doorway after a beat
+            setTimeout(() => {
+                if (typeof triggerGhostDoorwayCallback === 'function') {
+                    triggerGhostDoorwayCallback();
+                }
+            }, 2000);
         },
     });
 

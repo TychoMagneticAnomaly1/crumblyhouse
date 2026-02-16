@@ -129,7 +129,7 @@ function createGhostSheet() {
     const bodyMat = new THREE.ShaderMaterial({
         uniforms: {
             time: { value: 0 },
-            opacity: { value: 0.55 },
+            opacity: { value: 0.65 },
             ghostColor: { value: new THREE.Color(0xccddff) },
             noiseScale: { value: 3.0 },
             dissolveAmount: { value: 0.3 },
@@ -150,9 +150,15 @@ function createGhostSheet() {
     body.userData.origPositions = new Float32Array(positions.array);
 
     // Prominent point light — visible glow that lights the ground around the ghost
-    const light = new THREE.PointLight(0x99ccff, 25.0, 30, 1.5);
+    const light = new THREE.PointLight(0x99ccff, 35.0, 40, 1.5);
     light.position.set(0, 1.4, 0);
     group.add(light);
+
+    // Ground-level pool of light — illuminates the floor beneath the ghost
+    const groundLight = new THREE.PointLight(0x99ccff, 12.0, 15, 1.8);
+    groundLight.position.set(0, 0.1, 0);
+    group.add(groundLight);
+    group.userData.groundLight = groundLight;
 
     group.userData.bodyMesh = body;
     group.userData.light = light;
@@ -167,11 +173,13 @@ function animateSheet(group, time) {
 
     // Shimmer the point light — gentle flickering glow
     const light = group.userData.light;
+    const groundLight = group.userData.groundLight;
     if (light) {
         const flicker = Math.sin(time * 3.2) * 0.15
             + Math.sin(time * 5.7 + 1.0) * 0.1
             + Math.sin(time * 1.1) * 0.08;
-        light.intensity = 25.0 + flicker * 12.0;
+        light.intensity = 35.0 + flicker * 15.0;
+        if (groundLight) groundLight.intensity = 12.0 + flicker * 5.0;
     }
 
     // Update ethereal shader time
@@ -211,22 +219,28 @@ let exteriorGhosts = [];
 let extTimes = [0, 0];
 let exteriorGhostsStarted = false; // don't walk until triggered
 
-const EXT_START_Z_0 = 12;   // ~40 feet from house — ghost 1
-const EXT_START_Z_1 = 13.5; // ~5 feet further back — ghost 2 (staggered)
-const EXT_END_Z = 1;
-const EXT_CYCLE = 22; // slow float — ghosts drift toward the door
+const EXT_START_Z_0 = 40;   // Far out beyond fog — ghost 1 emerges naturally
+const EXT_START_Z_1 = 44;   // ~12ft behind ghost 1 — ghost 2 (staggered)
+const EXT_END_Z = 3;        // Stop at the porch
+const EXT_CYCLE = 36; // 36 seconds — slow walking pace, mid-yard at orbit start (~14s fly-in)
 
 function createExteriorGhosts() {
     for (let i = 0; i < 2; i++) {
         const ghost = createGhostSheet();
         const startZ = i === 0 ? EXT_START_Z_0 : EXT_START_Z_1;
-        ghost.position.set(i === 0 ? -0.6 : 0.6, 1.0, startZ);
-        ghost.visible = false; // hidden until orbit triggers them
+        // Staggered single-file — slight side offset for natural look
+        ghost.position.set(i === 0 ? -0.3 : 0.3, 0, startZ);
+        ghost.visible = false; // hidden until triggered
         exteriorGroup.add(ghost);
         exteriorGhosts.push(ghost);
     }
     extTimes[0] = 0;
     extTimes[1] = 0;
+}
+
+// Called when the player enters the house — enables the interior ghost
+export function enableInteriorGhost() {
+    interiorGhostEnabled = true;
 }
 
 // Called from flythrough.js a few seconds into orbit
@@ -263,17 +277,17 @@ function updateExteriorGhosts(delta) {
         const startZ = startZValues[i];
         const cycleT = Math.min(extTimes[i] / EXT_CYCLE, 1.0);
 
-        // Very slow ease — ghosts float gently, decelerating near the door
-        const t = 1 - Math.pow(1 - cycleT, 3); // cubic ease-out — slow near end
+        // Constant walking pace — no acceleration or deceleration
+        const t = cycleT;
 
         const z = startZ + (EXT_END_Z - startZ) * t;
 
-        // Slow drift along the walkway — side by side
-        const sideOffset = i === 0 ? -0.6 : 0.6;
+        // Staggered single-file — slight offset for natural look
+        const sideOffset = i === 0 ? -0.3 : 0.3;
 
         ghost.position.z = z;
         ghost.position.x = sideOffset;
-        ghost.position.y = 1.0;
+        ghost.position.y = 0;
 
         // Smooth height ramp on the front steps (z 4.5 to 7)
         if (z < 7 && z > 4.5) {
@@ -281,11 +295,14 @@ function updateExteriorGhosts(delta) {
             ghost.position.y += stepProgress * 0.75;
         }
 
+        // Gentle floating bob — feet just above the ground
+        ghost.position.y += Math.sin(extTimes[i] * 0.8) * 0.08;
+
         // Face toward the house
         ghost.rotation.y = Math.PI;
 
-        // Gentle fade in over first few seconds, fade out near the door
-        const fadeIn = Math.min(extTimes[i] / 3.0, 1); // 3s fade in
+        // Slow fade in — ghosts materialize from the fog, no pop
+        const fadeIn = Math.min(extTimes[i] / 6.0, 1); // 6s fade in
         const fadeOut = cycleT > 0.85 ? Math.max(0, (1 - cycleT) / 0.15) : 1;
         const opacity = fadeIn * fadeOut;
         setGhostOpacity(ghost, opacity);
@@ -306,6 +323,7 @@ let intTime = 0;
 let currentWaypoint = 0;
 let waypointProgress = 0;
 let facingAngle = 0; // smoothed rotation
+let interiorGhostEnabled = false; // stays hidden until player enters the house
 
 // Global speed scalar — lower = slower ghost
 // 0.5 means the ghost takes twice as long to walk each segment
@@ -418,8 +436,14 @@ function createInteriorGhost() {
 function updateInteriorGhost(delta) {
     if (!interiorGhost) return;
 
-    interiorGhost.visible = houseGroup.visible;
-    if (!interiorGhost.visible) return;
+    // Hidden until player enters the house
+    if (!interiorGhostEnabled) {
+        interiorGhost.visible = false;
+        return;
+    }
+
+    interiorGhost.visible = true;
+    if (!houseGroup.visible) { interiorGhost.visible = false; return; }
 
     intTime += delta;
 
@@ -495,13 +519,15 @@ function setGhostOpacity(ghost, factor) {
     const body = ghost.userData.bodyMesh;
     if (body) {
         if (body.material.uniforms) {
-            body.material.uniforms.opacity.value = factor * 0.55;
+            body.material.uniforms.opacity.value = factor * 0.65;
         } else {
-            body.material.opacity = factor * 0.55;
+            body.material.opacity = factor * 0.65;
         }
     }
     const light = ghost.userData.light;
-    if (light) light.intensity = factor * 25.0;
+    if (light) light.intensity = factor * 35.0;
+    const groundLight = ghost.userData.groundLight;
+    if (groundLight) groundLight.intensity = factor * 12.0;
 }
 
 // Lerp between two angles (handles wrapping)

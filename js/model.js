@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { scene } from './scene.js';
+import { scene, sunLight } from './scene.js';
 
 const loader = new GLTFLoader();
 
@@ -32,8 +32,6 @@ const HIDE_PREFIXES = [
     'stone', 'log', 'deadwood', 'fabulous_deadwood', 'wood', 'paper', 'tool',
     // Original ground tiles (replaced by procedural grass)
     'ground', 'Wall',
-    // Secondary house structure
-    'House_Roof', 'House_Floor',
 ];
 
 function shouldHide(name) {
@@ -68,6 +66,15 @@ function createGrassGround() {
 // Other modules check this to know if the GLTF model is active.
 export let gltfMode = false;
 
+// ── Mansion wrapper group ──
+// Contains GLTF model + ground — rotated in sync with exteriorGroup by navigation
+export const mansionGroup = new THREE.Group();
+mansionGroup.name = 'mansion-wrapper';
+scene.add(mansionGroup);
+
+// Sun rotates with the house — consistent rim-light as the scene spins
+mansionGroup.add(sunLight);
+
 /**
  * Load the mansion GLTF/GLB model.
  * @param {string} url - Path to the .glb or .gltf file
@@ -89,6 +96,20 @@ export function loadMansionModel(url, onProgress) {
                         hidden++;
                     }
                 });
+
+                // ── Scale hedge bushes taller — walkable maze height ──
+                // bush_006 through bush_009 form the hedge maze.
+                // Scale Y to make them tall enough to walk through (~3x).
+                let hedgeCount = 0;
+                model.traverse(child => {
+                    if (child.name && child.name.startsWith('bush_')) {
+                        child.scale.y *= 3.0;
+                        hedgeCount++;
+                    }
+                });
+                if (hedgeCount > 0) {
+                    console.log(`Hedge maze: ${hedgeCount} bushes scaled to walkable height`);
+                }
 
                 // ── Shift model down so ground floor aligns with y=0 ──
                 model.position.y = -1.2;
@@ -116,8 +137,10 @@ export function loadMansionModel(url, onProgress) {
                         if (processedMats.has(mat.uuid)) continue;
                         processedMats.add(mat.uuid);
 
+                        const isGlass = mat.name === 'Glass';
+
                         // ── Desaturate & dirty the material color ──
-                        if (mat.color) {
+                        if (mat.color && !isGlass) {
                             mat.color.getHSL(_hsl);
 
                             // Crush saturation — barely any color left
@@ -127,9 +150,7 @@ export function loadMansionModel(url, onProgress) {
                             _hsl.l = Math.min(_hsl.l * 0.55, 0.35);
 
                             // Shift hue toward warm browns/navy for a unified dirty look
-                            // Greens → dark navy-brown, reds → dark burgundy-brown
                             if (_hsl.s > 0.01) {
-                                // Nudge toward warm desaturated brown (hue ~0.08)
                                 _hsl.h = _hsl.h * 0.4 + 0.08 * 0.6;
                             }
 
@@ -137,25 +158,31 @@ export function loadMansionModel(url, onProgress) {
                         }
 
                         // ── Desaturate emissive if present ──
-                        if (mat.emissive) {
+                        if (mat.emissive && !isGlass) {
                             mat.emissive.getHSL(_hsl);
                             _hsl.s *= 0.1;
                             _hsl.l *= 0.3;
                             mat.emissive.setHSL(_hsl.h, _hsl.s, _hsl.l);
                         }
 
-                        // ── Dirty up textures via onBeforeCompile ──
-                        // Injects a desaturation filter into the fragment shader
-                        if (mat.map || mat.emissiveMap) {
+                        // ── Force matte — except glass which stays reflective ──
+                        if (!isGlass) {
+                            if (mat.roughness !== undefined) mat.roughness = Math.max(mat.roughness, 0.85);
+                            if (mat.metalness !== undefined) mat.metalness = Math.min(mat.metalness, 0.05);
+                        }
+
+                        // ── Desaturate textures via onBeforeCompile ──
+                        // Texture maps retain original vivid colors — inject a
+                        // desaturation step in the fragment shader to drain them.
+                        if (!isGlass && (mat.map || mat.emissiveMap)) {
                             mat.onBeforeCompile = (shader) => {
-                                // Inject desaturation after texture sampling
                                 shader.fragmentShader = shader.fragmentShader.replace(
-                                    '#include <map_fragment>',
-                                    `#include <map_fragment>
+                                    '#include <color_fragment>',
+                                    `#include <color_fragment>
                                     {
                                         float grey = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-                                        diffuseColor.rgb = mix(vec3(grey), diffuseColor.rgb, 0.1);
-                                        diffuseColor.rgb *= 0.6;
+                                        diffuseColor.rgb = mix(vec3(grey), diffuseColor.rgb, 0.15);
+                                        diffuseColor.rgb *= 0.7;
                                     }`
                                 );
                             };
@@ -182,12 +209,11 @@ export function loadMansionModel(url, onProgress) {
                 const size = box.getSize(new THREE.Vector3());
                 console.log(`Mansion loaded — ${size.x.toFixed(0)}x${size.y.toFixed(0)}x${size.z.toFixed(0)} units, ${hidden} elements hidden`);
 
-                // Add model to scene
-                scene.add(model);
+                // Add model + ground to mansion wrapper (rotated by navigation)
+                mansionGroup.add(model);
 
-                // Add procedural grass ground
                 const ground = createGrassGround();
-                scene.add(ground);
+                mansionGroup.add(ground);
 
                 // Mark GLTF mode active
                 gltfMode = true;

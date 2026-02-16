@@ -4,6 +4,8 @@ import { cameraNodes } from './data/nodes.js';
 import { rooms } from './data/rooms.js';
 import { gameState } from './main.js';
 import { showRoomName, showDescription, showRoomMenu, hideRoomMenu, refreshRoomMenu, registerRoomSelectCallback, registerGoOutsideCallback } from './ui.js';
+import { isSpinning } from './flythrough.js';
+import { mansionGroup } from './model.js';
 import { promptPhotoUpload, showPhotoOptions, frameHasPhoto } from './frames.js';
 import { showNoteReader, showNoteEditor } from './notes.js';
 import { toggleFloorboard } from './floorboards.js';
@@ -835,6 +837,18 @@ function onKeyUp(event) {
 // Inside: absolute yaw/pitch free-look (FPV style)
 
 export function updateLookAround() {
+    // During intro orbit: arrow keys rotate the house even though input is disabled
+    if (isSpinning()) {
+        if (keysDown.has('ArrowLeft')) {
+            exteriorGroup.rotation.y += lookSpeed;
+        }
+        if (keysDown.has('ArrowRight')) {
+            exteriorGroup.rotation.y -= lookSpeed;
+        }
+        mansionGroup.rotation.y = exteriorGroup.rotation.y;
+        return;
+    }
+
     if (!gameState.inputEnabled) return;
     if (gameState.isTransitioning) return;
 
@@ -896,6 +910,9 @@ export function updateLookAround() {
             applyFreeLook();
         }
     }
+
+    // Keep GLTF mansion in sync with exterior group rotation
+    mansionGroup.rotation.y = exteriorGroup.rotation.y;
 }
 
 // ── Query: are we outside? ──

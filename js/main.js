@@ -1,9 +1,7 @@
 import * as THREE from 'three';
-import { scene, camera, houseGroup, furnitureGroup, exteriorGroup } from './scene.js';
+import { scene, camera, houseGroup, furnitureGroup, exteriorGroup, sunLight } from './scene.js';
 import { renderer, onResize, checkResize, setResizeCallback } from './renderer.js';
-import { buildExterior } from './exterior.js';
-import { buildHouseInterior } from './house.js';
-import { buildFurniture, buildAllFrames } from './furniture.js';
+import { buildAllFrames } from './furniture.js';
 import { initFrames } from './frames.js';
 import { initNotes, showNoteEditor } from './notes.js';
 import { generateFloorboards, updateFloorboardProximity } from './floorboards.js';
@@ -12,9 +10,9 @@ import { loadMansionModel } from './model.js';
 import { initNavigation, updateLookAround, updateHotspots, getCameraYawPitch, setCameraYawPitch, syncLookFromCamera, isUserLooking } from './navigation.js';
 import { initMovement, updateMovement, isPlayerMoving } from './movement.js';
 import { rooms } from './data/rooms.js';
-import { createHalftoneComposer, resizeHalftone, renderHalftone, initRenderRefs, updateTiltShiftFocus } from './halftone.js';
-import { initGhost, updateGhost, getGhostPositionInRoom, triggerGhostDoorwayPass } from './ghost.js';
-import { startIntro, updateIntroSpin, isIntroComplete, canFlythrough, startFlythrough, registerGhostDoorwayCallback, registerFlythroughLandCallback } from './flythrough.js';
+import { createHalftoneComposer, resizeHalftone, renderHalftone, initRenderRefs, updateTiltShiftFocus, setTiltShiftExterior, setTiltShiftInterior, setGodraysIntensity } from './halftone.js';
+import { initGhost, updateGhost, getGhostPositionInRoom, triggerGhostDoorwayPass, enableInteriorGhost } from './ghost.js';
+import { startIntro, updateIntroSpin, isIntroComplete, isSpinning, canFlythrough, startFlythrough, registerGhostDoorwayCallback, registerFlythroughLandCallback } from './flythrough.js';
 import { initMap } from './map.js';
 import './ui.js';
 
@@ -33,30 +31,20 @@ export const gameState = {
 };
 
 // ── Fog ──
-// Pre-dawn: cool dark haze. Warms up as sunrise progresses.
+// Matches sky background color so horizon blends seamlessly.
+// Exterior: generous near distance, fades distant terrain.
+// Interior: tighter fog for claustrophobic atmosphere.
 
-scene.fog = new THREE.Fog(0x3a3845, 10, 65);
+const FOG_COLOR_EXT = 0x9a94a8;   // cool overcast — matches sky
+const FOG_COLOR_INT = 0x8a8078;   // warmer, dustier — sun filtering through windows
 
 export function setFogExterior() {
-    scene.fog.color.setHex(0x3a3845);
-    scene.fog.near = 10;
-    scene.fog.far = 65;
-}
-
-// Animate fog color with sunrise progress (0=pre-dawn, 1=sunrise)
-const _preDawnFog = new THREE.Color(0x3a3845);
-const _sunriseFog = new THREE.Color(0xc8b898);
-export function setFogSunrise(t) {
-    const c = _preDawnFog.clone().lerp(_sunriseFog, t);
-    scene.fog.color.copy(c);
+    scene.fog = new THREE.Fog(FOG_COLOR_EXT, 15, 120);
 }
 
 export function setFogInterior() {
-    // Warm dark interior — sunrise light filtering through fog
-    scene.fog.color.setHex(0x1a1510);
-    scene.fog.near = 8;
-    scene.fog.far = 35;
-    // Sky sphere is behind walls — fog color handles the background
+    // Same sun, same world — just tighter fog with warmer dust tone
+    scene.fog = new THREE.Fog(FOG_COLOR_INT, 6, 40);
 }
 
 // ── Build the world ──
@@ -66,27 +54,16 @@ export function setFogInterior() {
 async function buildWorld() {
     const loadingText = document.querySelector('#loading p');
 
-    // Try loading GLTF model
-    try {
-        if (loadingText) loadingText.textContent = 'Loading mansion model...';
+    if (loadingText) loadingText.textContent = 'Loading mansion model...';
 
-        const model = await loadMansionModel('models/mansion.glb', (percent) => {
-            if (loadingText) loadingText.textContent = `Loading mansion... ${percent}%`;
-        });
+    const model = await loadMansionModel('models/mansion.glb', (percent) => {
+        if (loadingText) loadingText.textContent = `Loading mansion... ${percent}%`;
+    });
 
-        console.log('GLTF mansion loaded — procedural house skipped');
+    console.log('GLTF mansion loaded');
 
-        // Place picture frames on walls (works in GLTF mode)
-        buildAllFrames();
-    } catch (err) {
-        // No GLTF file found — fall back to procedural geometry
-        console.log('No GLTF model found, building procedural house:', err.message);
-        if (loadingText) loadingText.textContent = 'Sketching the house...';
-
-        buildExterior();
-        buildHouseInterior();
-        buildFurniture();
-    }
+    // Place picture frames on walls
+    buildAllFrames();
 
     initExteriorParticles();
     initGhost();
@@ -214,9 +191,12 @@ function animate(time) {
     // Floorboard proximity highlights
     updateFloorboardProximity();
 
-    // Shift tilt-shift focus band based on camera pitch — focus follows gaze
-    const { pitch: camPitch } = getCameraYawPitch();
-    updateTiltShiftFocus(camPitch);
+    // Shift tilt-shift focus band based on camera pitch — only during FPV (inside)
+    // During orbit, the exterior tilt-shift offset is locked to focus on ghosts
+    if (!isSpinning()) {
+        const { pitch: camPitch } = getCameraYawPitch();
+        updateTiltShiftFocus(camPitch);
+    }
 
     // Render
     renderHalftone();
@@ -237,6 +217,12 @@ async function init() {
     // Initialize halftone post-processing with godrays
     createHalftoneComposer(renderer, scene, camera);
     initRenderRefs(renderer, scene, camera);
+
+    // Exterior fog — hides distant terrain, blends into sky
+    setFogExterior();
+
+    // Exterior tilt shift — focus band shifted down toward ground/ghosts
+    setTiltShiftExterior();
 
     // Wire up composer resize — called automatically when canvas size changes
     setResizeCallback((w, h) => {
@@ -286,6 +272,12 @@ async function init() {
         // Show "New Note" button once player is inside
         const nb = document.getElementById('new-note-btn');
         if (nb) nb.classList.add('visible');
+        // Interior DOF — tighter focus, dreamier
+        setTiltShiftInterior();
+        // Fade up godrays inside — warm light streaming through windows
+        setGodraysIntensity(1.0);
+        // Interior ghost appears after a delay — exterior ghosts have time to finish
+        setTimeout(() => enableInteriorGhost(), 10000);
     });
 
     registerGhostDoorwayCallback(() => {

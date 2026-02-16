@@ -1,9 +1,10 @@
-// ── Post-Processing: Godrays & Flashlight ──
-// Uses pmndrs postprocessing + three-good-godrays for volumetric light shafts.
-// Sunrise light shines through mansion windows creating atmospheric interior godrays.
+// ── Post-Processing: Depth of Field, Godrays & Flashlight ──
+// Uses pmndrs postprocessing for dreamy depth-of-field blur.
+// three-good-godrays for subtle volumetric light from the sun.
+// Focus target is a world-space point — ground level where ghosts walk.
 
 import * as THREE from 'three';
-import { EffectComposer, RenderPass, EffectPass, TiltShiftEffect, NoiseEffect, BlendFunction } from 'postprocessing';
+import { EffectComposer, RenderPass, EffectPass, DepthOfFieldEffect, BlendFunction } from 'postprocessing';
 import { GodraysPass } from 'three-good-godrays';
 import { scene, camera, sunLight } from './scene.js';
 
@@ -18,7 +19,8 @@ let _renderer = null;
 let _scene = null;
 let _camera = null;
 let composer = null;
-let _tiltShift = null; // stored for dynamic focus offset
+let _dof = null; // DepthOfFieldEffect — focus on world-space target
+let _godraysPass = null; // stored for dynamic intensity control
 
 function createFlashlight() {
     // Bright wide spotlight — floods the room
@@ -84,66 +86,46 @@ export function updateFlashlight() {
     flashlightTarget.position.copy(camera.position).add(dir.multiplyScalar(10));
 }
 
-// ── Create Post-Processing Composer with Godrays ──
+// ── Create Post-Processing Composer with Depth of Field + Godrays ──
 
 export function createHalftoneComposer(renderer, sceneRef, cameraRef) {
-    // pmndrs EffectComposer — requires HalfFloatType for godrays HDR
+    // pmndrs EffectComposer — requires HalfFloatType for HDR
     composer = new EffectComposer(renderer, {
         frameBufferType: THREE.HalfFloatType,
     });
 
-    // 1. Base render pass
     const renderPass = new RenderPass(sceneRef, cameraRef);
     composer.addPass(renderPass);
 
-    // 2. Tilt shift — soft blur at top and bottom edges, sharp band in the middle
-    //    The offset is updated each frame based on camera pitch so focus follows gaze.
-    try {
-        _tiltShift = new TiltShiftEffect({
-            offset: 0.0,           // Updated dynamically based on camera pitch
-            rotation: 0.0,         // Horizontal blur band
-            focusArea: 0.25,       // Narrow sharp zone — more blur territory
-            feather: 0.5,          // Wide soft transition into blur
-            blur: 0.7,             // Strong blur — dreamy atmosphere
-            kernelSize: 3,         // Larger kernel — smoother blur
-        });
-        composer.addPass(new EffectPass(cameraRef, _tiltShift));
-        console.log('Tilt shift added — miniature lens effect (dynamic focus)');
-    } catch (err) {
-        console.warn('Tilt shift failed to initialize:', err.message);
-    }
+    // Depth of field first — dreamy blur applied to the scene
+    // focusDistance/focusRange are normalized 0–1 across the camera frustum.
+    // With far=500, 0.1 = 50 units. Target auto-updates focusDistance each frame.
+    _dof = new DepthOfFieldEffect(cameraRef, {
+        focusDistance: 0.15,   // ~75 units — roughly where the house is from orbit
+        focusRange: 0.12,     // generous sharp zone so house + ghosts stay clear
+        bokehScale: 3.0,      // dreamy but not overwhelming
+        resolutionScale: 0.5,
+    });
 
-    // 3. Film grain — subtle organic noise overlay
-    try {
-        const grain = new NoiseEffect({
-            blendFunction: BlendFunction.SOFT_LIGHT,
-            premultiply: true,
-        });
-        grain.blendMode.opacity.value = 0.2; // Very subtle — texture not crunch
-        composer.addPass(new EffectPass(cameraRef, grain));
-        console.log('Film grain added — organic noise');
-    } catch (err) {
-        console.warn('Film grain failed to initialize:', err.message);
-    }
+    // Focus target — ground level in front of the house where ghosts walk
+    _dof.target = new THREE.Vector3(0, 0, 10);
 
-    // 4. Godrays pass — on top so light shafts overlay cleanly
-    try {
-        const godraysPass = new GodraysPass(sunLight, cameraRef, {
-            density: 1 / 16,           // Moderate density — visible but not overpowering
-            maxDensity: 0.5,           // Capped brightness — natural not blown out
-            edgeStrength: 6,           // Strong edge detection — house silhouette blocks rays cleanly
-            edgeRadius: 3,             // Tight edge — sharp shadow boundary from house
-            distanceAttenuation: 1.0,  // Natural falloff — rays fade with distance
-            color: new THREE.Color(0xffe0aa), // Warm natural sunset gold
-            raymarchSteps: 60,         // Fewer steps — softer, more natural shafts
-            blur: true,                // Soft blur for natural look
-            gammaCorrection: true,     // sRGB output
-        });
-        composer.addPass(godraysPass);
-        console.log('Godrays pass added on top — volumetric sunrise light shafts');
-    } catch (err) {
-        console.warn('Godrays failed to initialize:', err.message);
-    }
+    const effectPass = new EffectPass(cameraRef, _dof);
+    composer.addPass(effectPass);
+
+    // Godrays LAST — renders on top, unaffected by DOF blur
+    _godraysPass = new GodraysPass(sunLight, cameraRef, {
+        density: 1 / 128,         // denser rays — fill the scene
+        maxDensity: 0.5,          // allow more visible accumulation
+        edgeStrength: 1,          // softer edges — rays bleed everywhere
+        edgeRadius: 3,            // wider edge sampling
+        distanceAttenuation: 0.5, // rays reach far across the ground
+        color: new THREE.Color(0xffcc77), // warm sun color
+        raymarchSteps: 60,        // more steps for full-scene coverage
+        blur: true,
+        gammaCorrection: true,
+    });
+    composer.addPass(_godraysPass);
 
     return composer;
 }
@@ -164,15 +146,41 @@ export function initRenderRefs(renderer, sceneRef, cameraRef) {
     _camera = cameraRef;
 }
 
-// Update tilt shift focus based on camera pitch — sharp band follows gaze
+// ── DOF focus setters — replace tilt shift functions ──
+
+// Update focus dynamically — called each frame during FPV
+// Shifts focus target forward from camera position along gaze direction
 export function updateTiltShiftFocus(pitch) {
-    if (!_tiltShift) return;
-    // pitch ranges from about -PI/2.5 (looking down) to +PI/2.5 (looking up)
-    // Map to offset: looking down → positive offset (focus band moves down),
-    // looking up → negative offset (focus band moves up)
-    // Clamp to [-0.4, 0.4] so it doesn't go off-screen
-    const offset = Math.max(-0.4, Math.min(0.4, -pitch * 0.5));
-    _tiltShift.offset = offset;
+    if (!_dof) return;
+    // During interior FPV, focus 8 units ahead of where camera is looking
+    const dir = new THREE.Vector3();
+    camera.getWorldDirection(dir);
+    _dof.target.copy(camera.position).add(dir.multiplyScalar(8));
+}
+
+// Exterior orbit — focus on the ground in front of the house (ghost path)
+export function setTiltShiftExterior() {
+    if (!_dof) return;
+    _dof.target = new THREE.Vector3(0, 0, 10); // ground level, ghost approach path
+    _dof.cocMaterial.focusRange = 0.12;         // wide sharp zone — house + ghosts
+    _dof.bokehScale = 3.5;
+    // Godrays subtle during exterior orbit
+    if (_godraysPass) _godraysPass.enabled = true;
+}
+
+// Interior — tighter focus, dreamier, godrays fade up
+export function setTiltShiftInterior() {
+    if (!_dof) return;
+    _dof.cocMaterial.focusRange = 0.08;  // tighter focus inside rooms
+    _dof.bokehScale = 2.5;
+    // Godrays visible inside — warm light streaming through windows
+    if (_godraysPass) _godraysPass.enabled = true;
+}
+
+// Fade godrays — enable/disable
+export function setGodraysIntensity(t) {
+    if (!_godraysPass) return;
+    _godraysPass.enabled = t > 0.05;
 }
 
 export function renderHalftone() {

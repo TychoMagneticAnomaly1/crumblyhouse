@@ -3,166 +3,130 @@ import * as THREE from 'three';
 // ── Scene Setup ──
 
 export const scene = new THREE.Scene();
-// ── Sky Gradient — Pre-sunrise to Sunrise ──
-// Animated sky sphere: starts as dark pre-dawn, warms into golden sunrise.
-// sunProgress uniform (0 = pre-dawn, 1 = full sunrise) driven by flythrough.
-// Sun glow appears to the left of the house (original position).
-const skyGeo = new THREE.SphereGeometry(180, 32, 16);
-const skyMat = new THREE.ShaderMaterial({
-    side: THREE.BackSide,
-    depthWrite: false,
-    uniforms: {
-        sunDir: { value: new THREE.Vector3(-0.7, 0.15, -0.7).normalize() },
-        sunProgress: { value: 0.0 }, // 0 = pre-dawn, 1 = sunrise
-    },
-    vertexShader: `
-        varying vec3 vWorldDir;
-        void main() {
-            vec4 worldPos = modelMatrix * vec4(position, 1.0);
-            vWorldDir = normalize(worldPos.xyz - cameraPosition);
-            gl_Position = projectionMatrix * viewMatrix * worldPos;
-        }
-    `,
-    fragmentShader: `
-        uniform vec3 sunDir;
-        uniform float sunProgress; // 0 = pre-dawn, 1 = sunrise
-        varying vec3 vWorldDir;
 
-        void main() {
-            vec3 dir = normalize(vWorldDir);
-            float h = max(dir.y, 0.0);
+// ── Sky — canvas gradient with warm sun glow from behind the house ──
+// No sphere geometry (avoids pole artifacts). Just a texture on scene.background.
+function createSkyTexture() {
+    const size = 512;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
 
-            // Pre-dawn sky: dark blue-gray
-            vec3 preDawnZenith  = vec3(0.18, 0.20, 0.28);
-            vec3 preDawnHorizon = vec3(0.30, 0.28, 0.32);
+    // Base gradient — bright overcast, lighter at horizon
+    const baseGrad = ctx.createLinearGradient(0, 0, 0, size);
+    baseGrad.addColorStop(0.0, '#7a7a8e');   // zenith — cool grey-blue
+    baseGrad.addColorStop(0.45, '#9a94a8');  // mid sky — lighter
+    baseGrad.addColorStop(0.65, '#b5a89c');  // horizon band — warm
+    baseGrad.addColorStop(1.0, '#a09080');   // below horizon — earthy
+    ctx.fillStyle = baseGrad;
+    ctx.fillRect(0, 0, size, size);
 
-            // Sunrise sky: warm muted tones
-            vec3 sunriseZenith  = vec3(0.45, 0.50, 0.62);
-            vec3 sunriseHorizon = vec3(0.78, 0.68, 0.55);
+    // Sun glow — warm radial from behind-left of the house
+    // Sun is at (-X, low, -Z) — in screen space during orbit that's upper-left area
+    const glowX = size * 0.3;  // left of center
+    const glowY = size * 0.42; // just above horizon
+    const glowRad = size * 0.5;
+    const sunGrad = ctx.createRadialGradient(glowX, glowY, 0, glowX, glowY, glowRad);
+    sunGrad.addColorStop(0.0, 'rgba(255, 210, 140, 0.45)'); // warm amber core
+    sunGrad.addColorStop(0.2, 'rgba(255, 195, 120, 0.25)'); // softer ring
+    sunGrad.addColorStop(0.5, 'rgba(220, 170, 110, 0.10)'); // fading
+    sunGrad.addColorStop(1.0, 'rgba(180, 150, 120, 0.0)');  // gone
+    ctx.fillStyle = sunGrad;
+    ctx.fillRect(0, 0, size, size);
 
-            // Blend between pre-dawn and sunrise based on progress
-            vec3 zenith  = mix(preDawnZenith,  sunriseZenith,  sunProgress);
-            vec3 horizon = mix(preDawnHorizon, sunriseHorizon, sunProgress);
-            vec3 sky = mix(horizon, zenith, smoothstep(0.0, 0.5, h));
-
-            // Sun glow — very wide diffuse warmth, no visible disc
-            float sunDot = max(dot(dir, sunDir), 0.0);
-            // Broad atmospheric scatter — covers a large arc of the horizon
-            float scatter = pow(sunDot, 1.5) * 0.25 * sunProgress;
-            // Slightly tighter warm center — still very soft
-            float glow = pow(sunDot, 3.0) * 0.2 * sunProgress;
-            vec3 sunColor = vec3(1.0, 0.82, 0.50);
-            sky += sunColor * (scatter + glow);
-
-            // Warm horizon band — fades in with sunrise
-            float horizonBand = exp(-abs(dir.y) * 8.0) * 0.12 * sunProgress;
-            sky += vec3(0.9, 0.65, 0.4) * horizonBand;
-
-            // Pre-dawn: subtle cool glow at horizon (always present, fades with sunrise)
-            float preDawnGlow = exp(-abs(dir.y) * 6.0) * 0.08 * (1.0 - sunProgress * 0.7);
-            sky += vec3(0.4, 0.45, 0.6) * preDawnGlow;
-
-            gl_FragColor = vec4(sky, 1.0);
-        }
-    `,
-});
-const skyMesh = new THREE.Mesh(skyGeo, skyMat);
-skyMesh.renderOrder = -1;
-scene.add(skyMesh);
-scene.background = null;
-
-// Export so flythrough can animate the sunrise
-export function setSunProgress(t) {
-    skyMat.uniforms.sunProgress.value = Math.max(0, Math.min(1, t));
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.mapping = THREE.EquirectangularReflectionMapping;
+    return tex;
 }
+
+scene.background = createSkyTexture();
+
+// Placeholder — sunrise animation disabled for now
+export function setSunProgress(t) {}
 
 // ── Camera ──
 
 export const camera = new THREE.PerspectiveCamera(
-    82,                                         // FOV — wide-angle for immersive exploration
+    95,                                         // FOV — extra wide for cinematic scope
     window.innerWidth / window.innerHeight,     // Aspect
     0.1,                                        // Near
-    200                                         // Far
+    500                                         // Far
 );
-camera.position.set(0, 25, 160); // Start very far back and high — above the trees
+camera.position.set(0, 28, 130); // Start high and far back — looking down through the fog
 camera.lookAt(0, 3, 0);
 
 // ── Lighting ──
-// Sunset atmosphere — warm light from low in the west shining through windows.
-// The fog scatters this light creating thick atmospheric interior illumination.
+// Single warm directional sun, 60° behind the house — warm rim-light on edges.
+// Low ambient + hemisphere for subtle fill so shadows stay deep.
 
-// Ambient — dim at pre-dawn, brightens with sunrise
-export const ambientLight = new THREE.AmbientLight(0x8899aa, 0.15);
+// Ambient — dim cool fill, just enough to read shapes in shadow
+export const ambientLight = new THREE.AmbientLight(0x556677, 0.3);
 scene.add(ambientLight);
 
-// Sunrise directional light — to the left of the house
-// Starts dim (pre-dawn), brightens as sunrise animates during orbit
-export const sunLight = new THREE.DirectionalLight(0xffcc88, 0.3);
-sunLight.position.set(-40, 6, -15); // Left of house — original position
+// Directional sun — mostly behind the house, slight left angle
+// House faces +Z. Sun behind = -Z. Slight -X to catch back-left edge.
+// Added to mansionGroup in model.js so it rotates with the house.
+export const sunLight = new THREE.DirectionalLight(0xffcc77, 1.4);
+sunLight.position.set(-12, 4, -40); // behind, slight left — rim-lights back-left edge of house
 sunLight.castShadow = true;
 sunLight.shadow.mapSize.width = 2048;
 sunLight.shadow.mapSize.height = 2048;
 sunLight.shadow.camera.near = 0.5;
 sunLight.shadow.camera.far = 150;
-// Wide frustum to cover the entire mansion
-sunLight.shadow.camera.left = -30;
-sunLight.shadow.camera.right = 30;
-sunLight.shadow.camera.top = 20;
+sunLight.shadow.camera.left = -40;
+sunLight.shadow.camera.right = 40;
+sunLight.shadow.camera.top = 25;
 sunLight.shadow.camera.bottom = -10;
 sunLight.shadow.bias = -0.0005;
-scene.add(sunLight);
+// NOT added to scene here — added to mansionGroup in model.js so it rotates with the house
 
-// Soft fill from the front (east) — cool blue sky bounce, dim pre-dawn
-export const dawnFill = new THREE.DirectionalLight(0x6688aa, 0.2);
-dawnFill.position.set(30, 15, 20);
-dawnFill.castShadow = false;
-scene.add(dawnFill);
-
-// Hemisphere — cool pre-dawn sky, dim
-export const hemi = new THREE.HemisphereLight(0x8899bb, 0x222233, 0.25);
+// Hemisphere — sky/ground bounce, cool sky against warm ground
+export const hemi = new THREE.HemisphereLight(0x667788, 0x332211, 0.35);
 scene.add(hemi);
 
-// ── Interior bounce lights — simulate light scattering off walls and floors ──
-// These point lights sit inside the house at key locations to fill dark corners.
+// ── Interior bounce lights — sun filtering through windows ──
+// All use the sun color (warm amber) to feel like the same light source.
+// Sun is behind-left (-X, -Z) — strongest light enters through back/left windows.
 
-// Ground floor — warm bounce from foyer floor
-const bounceFoyer = new THREE.PointLight(0xeedd99, 0.8, 20, 1.5);
-bounceFoyer.position.set(0, 0.5, -3);
+// Foyer — sun streams in from behind through back windows
+const bounceFoyer = new THREE.PointLight(0xffcc77, 0.6, 20, 1.5);
+bounceFoyer.position.set(-3, 1.5, -5);
 bounceFoyer.castShadow = false;
 scene.add(bounceFoyer);
 
-// Ground floor — hallway bounce
-const bounceHallway = new THREE.PointLight(0xddcc88, 0.5, 18, 1.5);
-bounceHallway.position.set(0, 0.5, -11);
+// Hallway — deeper in, dimmer sun bounce off walls
+const bounceHallway = new THREE.PointLight(0xeebb66, 0.3, 18, 1.5);
+bounceHallway.position.set(-2, 1.0, -11);
 bounceHallway.castShadow = false;
 scene.add(bounceHallway);
 
-// Left wing — living room / kitchen bounce
-const bounceLeft = new THREE.PointLight(0xddbb77, 0.4, 16, 1.5);
-bounceLeft.position.set(-9, 1.0, -4);
+// Left wing — catches the most sun (back-left windows face the sun)
+const bounceLeft = new THREE.PointLight(0xffcc77, 0.5, 16, 1.5);
+bounceLeft.position.set(-9, 1.5, -6);
 bounceLeft.castShadow = false;
 scene.add(bounceLeft);
 
-// Right wing — dining room / study bounce
-const bounceRight = new THREE.PointLight(0xddbb77, 0.4, 16, 1.5);
+// Right wing — further from sun, dimmer cool bounce
+const bounceRight = new THREE.PointLight(0xccbb88, 0.2, 16, 1.5);
 bounceRight.position.set(9, 1.0, -4);
 bounceRight.castShadow = false;
 scene.add(bounceRight);
 
-// Upstairs — landing bounce
-const bounceUpstairs = new THREE.PointLight(0xccbb88, 0.5, 20, 1.5);
-bounceUpstairs.position.set(0, 5.5, -7);
+// Upstairs — sun comes in through upper windows, warm
+const bounceUpstairs = new THREE.PointLight(0xffcc77, 0.4, 20, 1.5);
+bounceUpstairs.position.set(-4, 5.5, -7);
 bounceUpstairs.castShadow = false;
 scene.add(bounceUpstairs);
 
-// Attic — dim warm bounce
-const bounceAttic = new THREE.PointLight(0xbbaa77, 0.3, 14, 1.5);
-bounceAttic.position.set(0, 9.0, -6);
+// Attic — barely any sun reaches here
+const bounceAttic = new THREE.PointLight(0xccaa66, 0.15, 14, 1.5);
+bounceAttic.position.set(-2, 9.0, -6);
 bounceAttic.castShadow = false;
 scene.add(bounceAttic);
 
-// Basement — very dim cool bounce
-const bounceBasement = new THREE.PointLight(0x8899aa, 0.3, 14, 1.5);
+// Basement — no sun, just cool ambient bounce
+const bounceBasement = new THREE.PointLight(0x667788, 0.15, 14, 1.5);
 bounceBasement.position.set(0, -2.5, -12);
 bounceBasement.castShadow = false;
 scene.add(bounceBasement);
