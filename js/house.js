@@ -669,17 +669,18 @@ function buildAtticRoof(group) {
 }
 
 // ── Interior Lights ──
+// Warm dusty glow pools near windows — adds soft ambient light on floors/walls.
 function addInteriorLights(group) {
     const windowGlows = [
-        { x: -9, y: 1.5, z: 0.5, intensity: 0.05 },
-        { x: 9, y: 1.5, z: 0.5, intensity: 0.05 },
-        { x: 0, y: 3, z: 0.5, intensity: 0.08 },
-        { x: -9, y: 6, z: 0.5, intensity: 0.04 },
-        { x: 9, y: 6, z: 0.5, intensity: 0.04 },
+        { x: -9, y: 1.5, z: 0.5, intensity: 0.4 },
+        { x: 9, y: 1.5, z: 0.5, intensity: 0.25 },
+        { x: 0, y: 3, z: 0.5, intensity: 0.5 },
+        { x: -9, y: 6, z: 0.5, intensity: 0.3 },
+        { x: 9, y: 6, z: 0.5, intensity: 0.2 },
     ];
 
     for (const wg of windowGlows) {
-        const glow = new THREE.SpotLight(0x223344, wg.intensity, 14, Math.PI / 3, 0.7, 1.5);
+        const glow = new THREE.SpotLight(0xddccaa, wg.intensity, 18, Math.PI / 2.5, 0.7, 1.5);
         glow.position.set(wg.x, wg.y, wg.z);
         const target = new THREE.Object3D();
         target.position.set(wg.x, wg.y - 0.5, wg.z - 6);

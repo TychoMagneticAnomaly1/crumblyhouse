@@ -811,3 +811,39 @@ body.cursor-zoom-in {
         }
     }
 }
+
+/* ── lil-gui Control Panel Theme ── */
+/* Root panel only — scoped so sub-folders don't get fixed positioning */
+.lil-gui.root {
+    --background-color: #14141c;
+    --text-color: #F6F1E7;
+    --title-background-color: #1e1c26;
+    --title-text-color: #fff;
+    --widget-color: rgba(246, 241, 231, 0.18);
+    --hover-color: rgba(255, 204, 119, 0.3);
+    --focus-color: rgba(255, 204, 119, 0.4);
+    --number-color: #ffcc77;
+    --string-color: #ffcc77;
+    --font-family: 'Cormorant Garamond', serif;
+    --font-size: 13px;
+    position: fixed !important;
+    top: 10px !important;
+    right: 10px !important;
+    z-index: 1000 !important;
+    border: 1px solid rgba(246, 241, 231, 0.2) !important;
+    border-radius: 6px !important;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.7) !important;
+    max-height: 90vh;
+    overflow-y: auto;
+}
+
+.lil-gui .title {
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    font-size: 11px;
+}
+
+.lil-gui .children > .lil-gui > .title {
+    border-top: 1px solid rgba(246, 241, 231, 0.08);
+}

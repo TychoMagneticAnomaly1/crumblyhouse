@@ -13,6 +13,7 @@ import { rooms } from './data/rooms.js';
 import { createHalftoneComposer, resizeHalftone, renderHalftone, initRenderRefs, updateTiltShiftFocus, setTiltShiftExterior, setTiltShiftInterior, setGodraysIntensity } from './halftone.js';
 import { initGhost, updateGhost, getGhostPositionInRoom, triggerGhostDoorwayPass, enableInteriorGhost } from './ghost.js';
 import { startIntro, updateIntroSpin, isIntroComplete, isSpinning, canFlythrough, startFlythrough, registerGhostDoorwayCallback, registerFlythroughLandCallback } from './flythrough.js';
+import { initControls } from './controls.js';
 import { initMap } from './map.js';
 import './ui.js';
 
@@ -35,16 +36,15 @@ export const gameState = {
 // Exterior: generous near distance, fades distant terrain.
 // Interior: tighter fog for claustrophobic atmosphere.
 
-const FOG_COLOR_EXT = 0x9a94a8;   // cool overcast — matches sky
-const FOG_COLOR_INT = 0x8a8078;   // warmer, dustier — sun filtering through windows
+const FOG_COLOR = 0x8a8280;   // one world, one fog color — matches sky
 
 export function setFogExterior() {
-    scene.fog = new THREE.Fog(FOG_COLOR_EXT, 15, 120);
+    scene.fog = new THREE.Fog(FOG_COLOR, 15, 120);
 }
 
 export function setFogInterior() {
-    // Same sun, same world — just tighter fog with warmer dust tone
-    scene.fog = new THREE.Fog(FOG_COLOR_INT, 6, 40);
+    // Moderate fog — enough density for window light shafts to scatter through
+    scene.fog = new THREE.Fog(FOG_COLOR, 4, 55);
 }
 
 // ── Build the world ──
@@ -62,8 +62,8 @@ async function buildWorld() {
 
     console.log('GLTF mansion loaded');
 
-    // Place picture frames on walls
-    buildAllFrames();
+    // Picture frames disabled — will be replaced soon
+    // buildAllFrames();
 
     initExteriorParticles();
     initGhost();
@@ -71,8 +71,8 @@ async function buildWorld() {
     // Place interactive floorboards
     generateFloorboards();
 
-    // Load persisted photos and notes from API
-    initFrames();
+    // Frames disabled for now — will be replaced
+    // initFrames();
     initNotes();
 }
 
@@ -82,6 +82,7 @@ async function buildWorld() {
 // doesn't conflict with FPV Euler-based free-look.
 
 const _ghostLookTarget = new THREE.Vector3();
+const _rimOffset = new THREE.Vector3();
 let ghostLookStrength = 0; // ramps up when ghost is in-room, fades out when it leaves
 
 function updateGhostCameraLook(delta) {
@@ -139,12 +140,22 @@ function updateGhostCameraLook(delta) {
 }
 
 // ── Ghost Camera Light ──
-// Subtle spectral glow that follows the camera — you ARE the ghost.
-// Faint cold light that illuminates what's immediately around you.
+// You ARE the ghost — your presence casts a spectral glow that catches
+// the edges of nearby furniture, walls, and doorframes.
+// Two lights: a forward fill and a rear rim light for edge sheen.
 
-const ghostLight = new THREE.PointLight(0xaabbcc, 1.5, 18, 1.5);
+export const ghostLight = new THREE.PointLight(0xbbaa99, 1.2, 18, 1.6);
 ghostLight.castShadow = false;
 scene.add(ghostLight);
+
+// Rim light — sits behind and above the camera to catch edges of geometry
+// Creates a subtle backlit ghostly sheen on things you pass by.
+export const ghostRimLight = new THREE.PointLight(0x99bbdd, 0.8, 14, 1.8);
+ghostRimLight.castShadow = false;
+scene.add(ghostRimLight);
+
+// Multiplier for control panel — the animation loop reads this each frame
+export const ghostLightMult = { value: 1.0 };
 
 // ── Animation Loop ──
 
@@ -162,10 +173,18 @@ function animate(time) {
 
     gameState.timeElapsed += delta;
 
-    // Ghost light follows camera — spectral presence
+    // Ghost light follows camera — spectral presence illuminating nearby surfaces
     ghostLight.position.copy(camera.position);
-    // Subtle flicker — eerie presence
-    ghostLight.intensity = 1.5 + Math.sin(timeS * 3.0) * 0.2 + Math.sin(timeS * 7.3) * 0.1;
+    // Flickering glow — you're a restless spirit
+    const gm = ghostLightMult.value;
+    ghostLight.intensity = (1.2 + Math.sin(timeS * 3.0) * 0.15 + Math.sin(timeS * 7.3) * 0.08) * gm;
+
+    // Rim light trails slightly behind and above the camera — catches edges
+    camera.getWorldDirection(_rimOffset);
+    _rimOffset.multiplyScalar(-2.5); // behind the camera
+    ghostRimLight.position.copy(camera.position).add(_rimOffset);
+    ghostRimLight.position.y += 1.5; // above, for downward edge highlights
+    ghostRimLight.intensity = (0.8 + Math.sin(timeS * 2.1 + 0.5) * 0.12) * gm;
 
     // Update particles (grass sway, leaves, dust)
     updateParticles(timeS);
@@ -191,12 +210,8 @@ function animate(time) {
     // Floorboard proximity highlights
     updateFloorboardProximity();
 
-    // Shift tilt-shift focus band based on camera pitch — only during FPV (inside)
-    // During orbit, the exterior tilt-shift offset is locked to focus on ghosts
-    if (!isSpinning()) {
-        const { pitch: camPitch } = getCameraYawPitch();
-        updateTiltShiftFocus(camPitch);
-    }
+    // Update DOF focus — always runs, same dreamy blur everywhere
+    updateTiltShiftFocus();
 
     // Render
     renderHalftone();
@@ -287,6 +302,9 @@ async function init() {
     // Start cinematic intro
     startIntro();
 
+    // Enable godrays during orbit so they're visible for tuning
+    setGodraysIntensity(1.0);
+
     // Click/tap to enter — triggers entry sequence once intro orbit begins
     const handleEnterClick = () => {
         if (isIntroComplete() && canFlythrough()) {
@@ -307,6 +325,9 @@ async function init() {
         camera,
         scene,
     };
+
+    // Init control panel (lil-gui)
+    initControls();
 
     console.log('Crumbly — ready.');
 }

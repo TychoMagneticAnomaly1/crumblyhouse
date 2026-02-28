@@ -9,6 +9,7 @@ import { mansionGroup } from './model.js';
 import { promptPhotoUpload, showPhotoOptions, frameHasPhoto } from './frames.js';
 import { showNoteReader, showNoteEditor } from './notes.js';
 import { toggleFloorboard } from './floorboards.js';
+import { isFlyMode, cancelFlyMode } from './movement.js';
 
 const gsap = window.gsap;
 
@@ -173,6 +174,9 @@ export function transitionToNode(nodeId) {
     const target = cameraNodes[nodeId];
     if (!target) return;
     if (gameState.isTransitioning) return;
+
+    // Cancel fly mode when starting a node transition
+    if (isFlyMode()) cancelFlyMode();
 
     // Check prerequisites
     if (target.requiresAction) {
@@ -412,6 +416,7 @@ function getStairTransition(hitPoint) {
 
 function walkTowardPoint(hitPoint) {
     if (gameState.isTransitioning) return;
+    if (isFlyMode()) return; // Don't walk-to-point while flying
 
     // Calculate direction from camera to hit point (XZ only)
     const dx = hitPoint.x - camera.position.x;

@@ -8,6 +8,11 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { scene, sunLight } from './scene.js';
 
+// Shared uniform for real-time texture saturation control from the control panel
+export const materialUniforms = {
+    textureSaturation: { value: 0.45 },
+};
+
 const loader = new GLTFLoader();
 
 // Set up Draco decoder for compressed GLTF files
@@ -88,14 +93,17 @@ export function loadMansionModel(url, onProgress) {
             (gltf) => {
                 const model = gltf.scene;
 
-                // ── Hide unwanted elements ──
-                let hidden = 0;
-                model.children.forEach(child => {
+                // ── Remove unwanted elements (collect then remove to avoid mutating during traverse) ──
+                const toRemove = [];
+                model.traverse(child => {
                     if (child.name && shouldHide(child.name)) {
-                        child.visible = false;
-                        hidden++;
+                        toRemove.push(child);
                     }
                 });
+                let hidden = toRemove.length;
+                for (const child of toRemove) {
+                    if (child.parent) child.parent.remove(child);
+                }
 
                 // ── Scale hedge bushes taller — walkable maze height ──
                 // bush_006 through bush_009 form the hedge maze.
@@ -139,50 +147,40 @@ export function loadMansionModel(url, onProgress) {
 
                         const isGlass = mat.name === 'Glass';
 
-                        // ── Desaturate & dirty the material color ──
+                        // ── Mute the material color — no hue shift, just desaturate ──
                         if (mat.color && !isGlass) {
                             mat.color.getHSL(_hsl);
-
-                            // Crush saturation — barely any color left
-                            _hsl.s *= 0.12;
-
-                            // Darken everything — old, decayed, neglected
-                            _hsl.l = Math.min(_hsl.l * 0.55, 0.35);
-
-                            // Shift hue toward warm browns/navy for a unified dirty look
-                            if (_hsl.s > 0.01) {
-                                _hsl.h = _hsl.h * 0.4 + 0.08 * 0.6;
-                            }
-
+                            _hsl.s *= 0.55;                         // drain vibrancy
+                            _hsl.l = Math.min(_hsl.l * 0.85, 0.55); // slightly dim
                             mat.color.setHSL(_hsl.h, _hsl.s, _hsl.l);
                         }
 
-                        // ── Desaturate emissive if present ──
+                        // ── Mute emissive ──
                         if (mat.emissive && !isGlass) {
                             mat.emissive.getHSL(_hsl);
-                            _hsl.s *= 0.1;
-                            _hsl.l *= 0.3;
+                            _hsl.s *= 0.2;
+                            _hsl.l *= 0.4;
                             mat.emissive.setHSL(_hsl.h, _hsl.s, _hsl.l);
                         }
 
                         // ── Force matte — except glass which stays reflective ──
                         if (!isGlass) {
-                            if (mat.roughness !== undefined) mat.roughness = Math.max(mat.roughness, 0.85);
+                            if (mat.roughness !== undefined) mat.roughness = Math.max(mat.roughness, 0.78);
                             if (mat.metalness !== undefined) mat.metalness = Math.min(mat.metalness, 0.05);
                         }
 
-                        // ── Desaturate textures via onBeforeCompile ──
-                        // Texture maps retain original vivid colors — inject a
-                        // desaturation step in the fragment shader to drain them.
-                        if (!isGlass && (mat.map || mat.emissiveMap)) {
+                        // ── Desaturate textures via shader injection ──
+                        // Uses a shared uniform so the control panel can adjust in real-time.
+                        if (!isGlass) {
                             mat.onBeforeCompile = (shader) => {
+                                shader.uniforms.texSaturation = materialUniforms.textureSaturation;
+                                shader.fragmentShader = 'uniform float texSaturation;\n' + shader.fragmentShader;
                                 shader.fragmentShader = shader.fragmentShader.replace(
-                                    '#include <color_fragment>',
-                                    `#include <color_fragment>
+                                    '#include <map_fragment>',
+                                    `#include <map_fragment>
                                     {
                                         float grey = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-                                        diffuseColor.rgb = mix(vec3(grey), diffuseColor.rgb, 0.15);
-                                        diffuseColor.rgb *= 0.7;
+                                        diffuseColor.rgb = mix(vec3(grey), diffuseColor.rgb, texSaturation);
                                     }`
                                 );
                             };

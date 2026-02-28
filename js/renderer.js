@@ -13,7 +13,7 @@ export const renderer = new THREE.WebGLRenderer({
 });
 
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.setClearColor(0x9a94a8, 1); // Match sky mid-tone
+renderer.setClearColor(0x8a8280, 1); // Match sky mid-tone
 
 // No tone mapping — direct color control
 renderer.toneMapping = THREE.NoToneMapping;

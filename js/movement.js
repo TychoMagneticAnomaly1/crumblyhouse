@@ -1,6 +1,7 @@
 // ── FPV Movement Engine ──
 // WASD walking, collision detection against room walls with doorway passages,
-// staircase Y-interpolation, and position-based room tracking.
+// staircase Y-interpolation, position-based room tracking,
+// and spacebar noclip fly mode for ghost-like vertical exploration.
 
 import * as THREE from 'three';
 import { camera } from './scene.js';
@@ -13,14 +14,36 @@ import { transitionToNode, isInspecting } from './navigation.js';
 // ── Constants ──
 
 const WALK_SPEED = 3.0;      // units per second
+const FLY_SPEED = 6.0;       // units per second — faster for graceful exploration
+const FLY_RISE_SPEED = 4.0;  // vertical rise/descend speed
 const PLAYER_RADIUS = 0.3;   // collision cylinder radius
 const EYE_HEIGHT = 1.6;      // camera height above floor
 const DOORWAY_TOLERANCE = 0.5; // tolerance for wall position matching
+
+// ── Floor Y values for landing ──
+const FLOOR_LEVELS = [0, 4.1, 8.1]; // ground, second floor, attic
+
+// ── House bounds — for fly mode height limits ──
+// Interior footprint: x:-14 to x:+15, z:-14 to z:+13
+// Attic ceiling at y≈13. Outside ceiling at y≈25 (reasonable orbit view).
+const HOUSE_BOUNDS = { xMin: -14, xMax: 15, zMin: -14, zMax: 13 };
+const INTERIOR_CEILING_Y = 13;    // attic ceiling — roof of the house
+const EXTERIOR_CEILING_Y = 25;    // max height outside — don't see world edges
+const EXTERIOR_FLOOR_Y = 0;       // always land on ground floor if outside
 
 // ── Key tracking ──
 
 const moveKeys = new Set();
 let _isMoving = false;
+
+// ── Fly mode state ──
+
+let flyMode = false;
+let spaceHeld = false;
+let shiftHeld = false;
+let landingTween = null;
+
+export function isFlyMode() { return flyMode; }
 
 // ── Reusable vectors ──
 
@@ -82,6 +105,7 @@ const TRIGGER_COOLDOWN = 2500; // ms — prevents rapid re-triggering
 
 function checkStairTriggers() {
     if (gameState.isTransitioning) return;
+    if (flyMode) return; // Don't trigger stair transitions while flying
 
     const now = performance.now();
     if (now - lastTriggerTime < TRIGGER_COOLDOWN) return;
@@ -111,13 +135,132 @@ export function initMovement() {
             moveKeys.add(key);
             e.preventDefault();
         }
+
+        // Spacebar — enter fly mode (rise)
+        if (e.code === 'Space' || key === ' ') {
+            if (!gameState.inputEnabled || gameState.isTransitioning || isInspecting()) return;
+            if (!spaceHeld) {
+                spaceHeld = true;
+                enterFlyMode();
+            }
+            e.preventDefault();
+        }
+
+        // Shift — descend while flying
+        if (key === 'shift' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+            shiftHeld = true;
+        }
     });
     window.addEventListener('keyup', (e) => {
         const key = e.key.toLowerCase();
         moveKeys.delete(key);
+
+        // Spacebar released — land
+        if (e.code === 'Space' || key === ' ') {
+            if (spaceHeld) {
+                spaceHeld = false;
+                exitFlyMode();
+            }
+        }
+
+        // Shift released
+        if (key === 'shift' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+            shiftHeld = false;
+        }
     });
 
-    console.log('Movement initialized — WASD walking');
+    console.log('Movement initialized — WASD walking + Spacebar fly mode');
+}
+
+// ── Fly Mode Control ──
+
+function enterFlyMode() {
+    // Cancel any active landing tween
+    if (landingTween) {
+        landingTween.kill();
+        landingTween = null;
+    }
+    flyMode = true;
+}
+
+function exitFlyMode() {
+    if (!flyMode) return;
+    flyMode = false;
+
+    // Find nearest floor below camera and land gracefully
+    landOnNearestFloor();
+}
+
+// Cancel fly mode externally (e.g. when a transition starts)
+export function cancelFlyMode() {
+    if (flyMode) {
+        flyMode = false;
+        spaceHeld = false;
+    }
+    if (landingTween) {
+        landingTween.kill();
+        landingTween = null;
+    }
+}
+
+// Check if an XZ position is inside the house footprint
+function isInsideHouse(x, z) {
+    return x >= HOUSE_BOUNDS.xMin && x <= HOUSE_BOUNDS.xMax &&
+           z >= HOUSE_BOUNDS.zMin && z <= HOUSE_BOUNDS.zMax;
+}
+
+function landOnNearestFloor() {
+    const currentY = camera.position.y - EYE_HEIGHT;
+    const inside = isInsideHouse(camera.position.x, camera.position.z);
+
+    let targetFloorY;
+
+    if (!inside) {
+        // Outside the house — always land on ground
+        targetFloorY = EXTERIOR_FLOOR_Y;
+    } else if (currentY > FLOOR_LEVELS[FLOOR_LEVELS.length - 1] + 2) {
+        // Above the house (above attic + buffer) — land on top floor (attic)
+        targetFloorY = FLOOR_LEVELS[FLOOR_LEVELS.length - 1];
+    } else {
+        // Inside the house — find highest floor at or below camera
+        targetFloorY = FLOOR_LEVELS[0]; // default to ground
+        for (const floorY of FLOOR_LEVELS) {
+            if (floorY <= currentY + 0.5) { // small tolerance
+                targetFloorY = floorY;
+            }
+        }
+    }
+
+    const targetY = targetFloorY + EYE_HEIGHT;
+    const dist = Math.abs(camera.position.y - targetY);
+
+    if (dist < 0.1) {
+        // Already close enough — snap and update room
+        camera.position.y = targetY;
+        updateCurrentRoom();
+        return;
+    }
+
+    // Graceful descent with GSAP
+    const gsap = window.gsap;
+    if (!gsap) {
+        // Fallback: snap immediately
+        camera.position.y = targetY;
+        updateCurrentRoom();
+        return;
+    }
+
+    const duration = Math.min(Math.max(dist * 0.12, 0.4), 1.2); // 0.4–1.2s based on distance
+
+    landingTween = gsap.to(camera.position, {
+        y: targetY,
+        duration,
+        ease: 'power2.out',
+        onComplete: () => {
+            landingTween = null;
+            updateCurrentRoom();
+        },
+    });
 }
 
 // ── Query ──
@@ -130,9 +273,14 @@ export function isPlayerMoving() {
 
 export function updateMovement(delta) {
     if (!gameState.inputEnabled) { _isMoving = false; return; }
-    if (gameState.isTransitioning) { _isMoving = false; return; }
+    if (gameState.isTransitioning) { _isMoving = false; cancelFlyMode(); return; }
     if (isInspecting()) { _isMoving = false; return; }
-    if (!gameState.currentRoom) { _isMoving = false; return; } // Only walk when inside
+
+    // ── Fly Mode ──
+    if (flyMode) {
+        updateFlyMovement(delta);
+        return;
+    }
 
     // Build movement vector from camera direction + input
     camera.getWorldDirection(_forward);
@@ -160,10 +308,8 @@ export function updateMovement(delta) {
     _newPos.x += _moveDir.x * speed;
     _newPos.z += _moveDir.z * speed;
 
-    // Apply collision detection (modifies _newPos in place)
-    applyCollision(_newPos, camera.position);
-
-    // Apply staircase Y interpolation
+    // No collision — walk through everything like a ghost
+    // Just follow the floor height for the current position
     _newPos.y = getFloorY(_newPos.x, _newPos.z, camera.position.y - EYE_HEIGHT) + EYE_HEIGHT;
 
     // Update camera
@@ -174,6 +320,70 @@ export function updateMovement(delta) {
 
     // Check if player walked into a stair trigger zone
     checkStairTriggers();
+}
+
+// ── Fly Movement — no collision, free vertical ──
+// Inside the house: ceiling is the roof (attic ceiling y≈13).
+// Outside the house: ceiling is higher (y≈25) for a nice overview, but not so high you see world edges.
+// WASD moves in the direction you're looking. Space rises, Shift descends.
+
+function updateFlyMovement(delta) {
+    // Camera direction — full 3D for W/S (fly where you look)
+    camera.getWorldDirection(_forward);
+
+    // Flat forward for A/D strafing (stay horizontal)
+    const flatForward = _forward.clone();
+    flatForward.y = 0;
+    if (flatForward.lengthSq() > 0.001) flatForward.normalize();
+    else flatForward.set(0, 0, -1); // fallback if looking straight up/down
+
+    _right.crossVectors(flatForward, _up).normalize();
+
+    _moveDir.set(0, 0, 0);
+    let hasInput = false;
+
+    // W/S — fly in the direction you're looking (including vertical component)
+    if (moveKeys.has('w')) { _moveDir.add(_forward); hasInput = true; }
+    if (moveKeys.has('s')) { _moveDir.sub(_forward); hasInput = true; }
+    // A/D — strafe horizontally
+    if (moveKeys.has('a')) { _moveDir.sub(_right); hasInput = true; }
+    if (moveKeys.has('d')) { _moveDir.add(_right); hasInput = true; }
+
+    if (hasInput) {
+        _moveDir.normalize();
+        camera.position.x += _moveDir.x * FLY_SPEED * delta;
+        camera.position.y += _moveDir.y * FLY_SPEED * delta;
+        camera.position.z += _moveDir.z * FLY_SPEED * delta;
+    }
+
+    // Spacebar held — rise (the primary "float up" control)
+    if (spaceHeld && !shiftHeld) {
+        camera.position.y += FLY_RISE_SPEED * delta;
+    }
+
+    // Shift held — descend
+    if (shiftHeld) {
+        camera.position.y -= FLY_RISE_SPEED * delta;
+    }
+
+    // ── Height limits ──
+    const inside = isInsideHouse(camera.position.x, camera.position.z);
+    const ceilingY = inside ? INTERIOR_CEILING_Y : EXTERIOR_CEILING_Y;
+
+    // Don't fly above the ceiling
+    if (camera.position.y > ceilingY + EYE_HEIGHT) {
+        camera.position.y = ceilingY + EYE_HEIGHT;
+    }
+
+    // Don't descend below ground level
+    if (camera.position.y < EYE_HEIGHT) {
+        camera.position.y = EYE_HEIGHT;
+    }
+
+    _isMoving = hasInput || spaceHeld || shiftHeld;
+
+    // Update room detection even while flying (for UI room name)
+    updateCurrentRoom();
 }
 
 // ── Collision Detection ──
@@ -273,7 +483,10 @@ function getFloorY(x, z, currentFloorY) {
 
     // Not on stairs — use the containing room's floor
     const room = findContainingRoom(x, z, currentFloorY);
-    return room ? room.floorY : currentFloorY;
+    if (room) return room.floorY;
+
+    // Outside all rooms — default to ground level
+    return isInsideHouse(x, z) ? currentFloorY : 0;
 }
 
 // ── Room Detection ──
@@ -298,8 +511,9 @@ function findContainingRoom(x, z, approxFloorY) {
         }
     }
 
-    // Only accept if reasonably close to the floor level
-    if (bestRoom && bestYDist < 3.0) return bestRoom;
+    // Only accept if reasonably close to the floor level (relaxed for fly mode)
+    const maxDist = flyMode ? 10.0 : 3.0;
+    if (bestRoom && bestYDist < maxDist) return bestRoom;
     return null;
 }
 

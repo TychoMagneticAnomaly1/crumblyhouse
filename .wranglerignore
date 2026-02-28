@@ -1,0 +1,14 @@
+# Screenshots and debug images
+*.png
+
+# Original uncompressed assets
+assets/
+models/mansion-original.glb
+
+# Dev files
+node_modules/
+.DS_Store
+*.log
+.wrangler/
+.playwright-mcp/
+.claude/
