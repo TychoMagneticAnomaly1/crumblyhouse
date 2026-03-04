@@ -3,7 +3,7 @@ import { scene, camera, houseGroup, furnitureGroup, exteriorGroup, sunLight } fr
 import { renderer, onResize, checkResize, setResizeCallback } from './renderer.js';
 import { buildAllFrames } from './furniture.js';
 import { initFrames } from './frames.js';
-import { initNotes, showNoteEditor } from './notes.js';
+import { initNotes, showNoteEditor, enterPlacementMode } from './notes.js';
 import { generateFloorboards, updateFloorboardProximity, initFloorboardUI, initFloorboardContentSync } from './floorboards.js';
 import { updateFloorboardViewer } from './floorboard-viewer.js';
 import { initExteriorParticles, updateParticles } from './particles.js';
@@ -506,7 +506,7 @@ async function init() {
     // Wire up "New Note" button
     const noteBtn = document.getElementById('new-note-btn');
     if (noteBtn) {
-        noteBtn.addEventListener('click', () => showNoteEditor());
+        noteBtn.addEventListener('click', () => enterPlacementMode());
     }
 
     // Hide loading screen — intro begins

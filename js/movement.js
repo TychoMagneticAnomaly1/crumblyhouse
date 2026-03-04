@@ -10,7 +10,7 @@ import { rooms } from './data/rooms.js';
 import { doorwayOpenings } from './house.js';
 import { showRoomName, refreshRoomMenu, showRoomMenu } from './ui.js';
 import { transitionToNode, isInspecting } from './navigation.js';
-import { isNoteModalOpen } from './notes.js';
+import { isNoteModalOpen, isPlacementMode } from './notes.js';
 
 // ── Constants ──
 

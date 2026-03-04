@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { ghostGroup, camera } from './scene.js';
 import { createGhostSheet, animateSheet, setGhostOpacity } from './ghost.js';
-import { createNoteMesh, updateNoteInScene, removeNoteFromScene } from './notes.js';
+import { createNoteMesh, updateNoteInScene, removeNoteFromScene, repositionNoteInScene } from './notes.js';
 import { markBoardContent } from './floorboards.js';
 import { refreshGalleryIfOpen } from './gallery.js';
 
@@ -214,6 +214,10 @@ function handleMessage(data) {
         case 'note_delete':
             removeNoteFromScene(data.noteId);
             refreshGalleryIfOpen();
+            break;
+
+        case 'note_reposition':
+            repositionNoteInScene(data.noteId, data.position, data.rotation);
             break;
 
         case 'photo_upload':

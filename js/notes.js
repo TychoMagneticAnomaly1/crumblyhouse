@@ -20,6 +20,15 @@ export function isNoteModalOpen() {
     return !!(document.getElementById('note-editor-modal') || document.getElementById('note-reader-modal'));
 }
 
+// ── Quaternion helper — compute rotation from surface normal ──
+
+function quaternionFromNormal(normal) {
+    const q = new THREE.Quaternion();
+    // PlaneGeometry faces +Z by default; rotate so +Z aligns with the surface normal
+    q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+    return q;
+}
+
 // ── Note 3D Object ──
 
 export function createNoteMesh(noteData) {
@@ -39,12 +48,26 @@ export function createNoteMesh(noteData) {
         side: THREE.DoubleSide,
     });
     const plane = new THREE.Mesh(new THREE.PlaneGeometry(0.25, 0.18), mat);
-    plane.rotation.x = -Math.PI / 2; // Lay flat
+
+    // Apply rotation — quaternion from stored data, or legacy flat-on-floor
+    if (noteData.rotation) {
+        const r = noteData.rotation;
+        group.quaternion.set(r.x, r.y, r.z, r.w);
+        // plane.rotation stays at default (0,0,0) — group quaternion handles orientation
+    } else {
+        plane.rotation.x = -Math.PI / 2; // Legacy: lay flat on floor
+    }
     group.add(plane);
 
-    // Warm point light
+    // Warm point light — offset along the surface normal direction
     const light = new THREE.PointLight(0xffd080, 3.0, 5);
-    light.position.set(0, 0.3, 0);
+    if (noteData.rotation) {
+        // Light sits 0.3 units out from the surface along the note's facing direction
+        const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(group.quaternion);
+        light.position.copy(normal.multiplyScalar(0.3));
+    } else {
+        light.position.set(0, 0.3, 0); // Legacy: above the note
+    }
     group.add(light);
 
     // Position from stored data
@@ -73,9 +96,300 @@ export async function initNotes() {
     }
 }
 
+// ── Placement Mode ──
+// Surface-aware note placement: raycast onto walls, floors, objects; preview + confirm.
+
+let placementMode = false;
+let placementPreview = null;     // ghost note mesh (semi-transparent)
+let placementHighlight = null;   // glowing circle on the target surface
+let placementHit = null;         // { point, normal, quaternion } from last raycast
+let isRepositioning = null;      // noteId if repositioning an existing note
+let meshTargets = [];            // cached visible meshes for raycasting
+let placementHUD = null;         // DOM container for crosshair + bottom bar
+let _placementRAF = null;        // animation frame id for mobile center-raycast
+
+export function isPlacementMode() { return placementMode; }
+
+export function enterPlacementMode(repositionNoteId = null) {
+    if (placementMode) return;
+    placementMode = true;
+    isRepositioning = repositionNoteId;
+    placementHit = null;
+
+    // Collect all visible meshes (exclude notes, hotspots, ghosts)
+    meshTargets = [];
+    scene.traverse((obj) => {
+        if (!obj.isMesh || !obj.visible) return;
+        // Skip note meshes, hotspot hitboxes, ghost sheets
+        let skip = false;
+        let p = obj;
+        while (p) {
+            if (p.userData?.type && ['note', 'hotspot', 'ghost'].includes(p.userData.type)) { skip = true; break; }
+            if (p.name && p.name.startsWith('note-')) { skip = true; break; }
+            if (p.name && p.name.startsWith('hotspot-')) { skip = true; break; }
+            p = p.parent;
+        }
+        if (!skip) meshTargets.push(obj);
+    });
+
+    // Create preview mesh (semi-transparent note)
+    const prevMat = new THREE.MeshStandardMaterial({
+        color: 0x0a0a0f,
+        emissive: 0xffd080,
+        emissiveIntensity: 1.5,
+        transparent: true,
+        opacity: 0.5,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+    });
+    placementPreview = new THREE.Mesh(new THREE.PlaneGeometry(0.25, 0.18), prevMat);
+    placementPreview.visible = false;
+    placementPreview.renderOrder = 999;
+    scene.add(placementPreview);
+
+    // Create highlight mesh (glowing circle on surface)
+    const hlMat = new THREE.MeshBasicMaterial({
+        color: 0xffd080,
+        transparent: true,
+        opacity: 0.25,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+    });
+    placementHighlight = new THREE.Mesh(new THREE.CircleGeometry(0.2, 32), hlMat);
+    placementHighlight.visible = false;
+    placementHighlight.renderOrder = 998;
+    scene.add(placementHighlight);
+
+    // Build HUD
+    buildPlacementHUD();
+
+    // Add cursor class
+    document.body.classList.add('cursor-placement');
+
+    // Register pointer handlers
+    window.addEventListener('pointermove', onPlacementPointerMove);
+    window.addEventListener('pointerdown', onPlacementPointerDown);
+    window.addEventListener('keydown', onPlacementKeyDown);
+
+    // For mobile: continuous center-raycast in animation loop
+    startPlacementLoop();
+}
+
+export function exitPlacementMode() {
+    if (!placementMode) return;
+    placementMode = false;
+    isRepositioning = null;
+    placementHit = null;
+    meshTargets = [];
+
+    // Remove preview + highlight
+    if (placementPreview) {
+        placementPreview.geometry.dispose();
+        placementPreview.material.dispose();
+        scene.remove(placementPreview);
+        placementPreview = null;
+    }
+    if (placementHighlight) {
+        placementHighlight.geometry.dispose();
+        placementHighlight.material.dispose();
+        scene.remove(placementHighlight);
+        placementHighlight = null;
+    }
+
+    // Remove HUD
+    if (placementHUD) {
+        placementHUD.remove();
+        placementHUD = null;
+    }
+
+    // Remove cursor + handlers
+    document.body.classList.remove('cursor-placement');
+    window.removeEventListener('pointermove', onPlacementPointerMove);
+    window.removeEventListener('pointerdown', onPlacementPointerDown);
+    window.removeEventListener('keydown', onPlacementKeyDown);
+
+    if (_placementRAF) {
+        cancelAnimationFrame(_placementRAF);
+        _placementRAF = null;
+    }
+}
+
+function buildPlacementHUD() {
+    placementHUD = document.createElement('div');
+    placementHUD.id = 'placement-hud';
+
+    // Crosshair
+    const crosshair = document.createElement('div');
+    crosshair.id = 'placement-crosshair';
+    placementHUD.appendChild(crosshair);
+
+    // Bottom bar
+    const bar = document.createElement('div');
+    bar.id = 'placement-bar';
+
+    const instructions = document.createElement('span');
+    instructions.id = 'placement-instructions';
+    instructions.textContent = isRepositioning ? 'Look at a surface, then tap to reposition' : 'Look at a surface, then tap to place your note';
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.id = 'placement-cancel';
+    cancelBtn.textContent = 'Cancel';
+    cancelBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        exitPlacementMode();
+    });
+
+    bar.appendChild(instructions);
+    bar.appendChild(cancelBtn);
+    placementHUD.appendChild(bar);
+
+    document.body.appendChild(placementHUD);
+}
+
+function updatePlacementPreview(clientX, clientY) {
+    const mouse = new THREE.Vector2(
+        (clientX / window.innerWidth) * 2 - 1,
+        -(clientY / window.innerHeight) * 2 + 1
+    );
+
+    const raycaster = new THREE.Raycaster();
+    raycaster.setFromCamera(mouse, camera);
+
+    const hits = raycaster.intersectObjects(meshTargets, false);
+
+    if (hits.length > 0) {
+        const hit = hits[0];
+        const faceNormal = hit.face.normal.clone();
+
+        // Transform face normal to world space
+        const normalMatrix = new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld);
+        faceNormal.applyMatrix3(normalMatrix).normalize();
+
+        // Flip normal if it faces away from the camera (for DoubleSide geometry)
+        const toCamera = camera.position.clone().sub(hit.point).normalize();
+        if (faceNormal.dot(toCamera) < 0) {
+            faceNormal.negate();
+        }
+
+        // Compute quaternion from normal
+        const quat = quaternionFromNormal(faceNormal);
+
+        // Offset position slightly off the surface (0.015 units along normal)
+        const position = hit.point.clone().add(faceNormal.clone().multiplyScalar(0.015));
+
+        // Update preview mesh
+        placementPreview.position.copy(position);
+        placementPreview.quaternion.copy(quat);
+        placementPreview.visible = true;
+
+        // Update highlight circle
+        placementHighlight.position.copy(hit.point.clone().add(faceNormal.clone().multiplyScalar(0.005)));
+        placementHighlight.quaternion.copy(quat);
+        placementHighlight.visible = true;
+
+        // Store hit data
+        placementHit = {
+            point: { x: position.x, y: position.y, z: position.z },
+            normal: { x: faceNormal.x, y: faceNormal.y, z: faceNormal.z },
+            quaternion: { x: quat.x, y: quat.y, z: quat.z, w: quat.w },
+        };
+    } else {
+        placementPreview.visible = false;
+        placementHighlight.visible = false;
+        placementHit = null;
+    }
+}
+
+function onPlacementPointerMove(e) {
+    // Update preview on desktop (mouse move)
+    if (e.pointerType === 'mouse') {
+        updatePlacementPreview(e.clientX, e.clientY);
+    }
+}
+
+function onPlacementPointerDown(e) {
+    // Ignore clicks on HUD buttons
+    if (e.target.closest('#placement-bar')) return;
+
+    if (!placementHit) return;
+
+    // Confirm placement
+    confirmPlacement();
+}
+
+function onPlacementKeyDown(e) {
+    if (e.key === 'Escape') {
+        exitPlacementMode();
+    }
+}
+
+// Mobile: continuously raycast from screen center (user looks around to aim)
+function startPlacementLoop() {
+    function loop() {
+        if (!placementMode) return;
+        // Always raycast from center on touch / mobile
+        updatePlacementPreview(window.innerWidth / 2, window.innerHeight / 2);
+        _placementRAF = requestAnimationFrame(loop);
+    }
+    _placementRAF = requestAnimationFrame(loop);
+}
+
+async function confirmPlacement() {
+    if (!placementHit) return;
+
+    const position = placementHit.point;
+    const rotation = placementHit.quaternion;
+
+    if (isRepositioning) {
+        // Reposition existing note
+        const noteId = isRepositioning;
+        exitPlacementMode();
+
+        try {
+            await updateNote(noteId, { position, rotation });
+            repositionNoteInScene(noteId, position, rotation);
+            broadcastToRoom({ type: 'note_reposition', noteId, position, rotation });
+        } catch (err) {
+            console.error('Note reposition failed:', err);
+        }
+    } else {
+        // New note: exit placement mode, open editor with placement data
+        const placedPosition = { ...position };
+        const placedRotation = { ...rotation };
+        exitPlacementMode();
+
+        showNoteEditor(null, 'placed', null, {
+            placementPosition: placedPosition,
+            placementRotation: placedRotation,
+        });
+    }
+}
+
+// ── Reposition note in scene — update mesh position + rotation ──
+
+export function repositionNoteInScene(noteId, position, rotation) {
+    const entry = noteMap.get(noteId);
+    if (!entry) return;
+
+    entry.group.position.set(position.x, position.y, position.z);
+    entry.data.position = position;
+
+    if (rotation) {
+        entry.group.quaternion.set(rotation.x, rotation.y, rotation.z, rotation.w);
+        entry.data.rotation = rotation;
+
+        // Update light direction
+        const light = entry.group.children.find(c => c.isLight);
+        if (light) {
+            const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(entry.group.quaternion);
+            light.position.copy(normal.multiplyScalar(0.3));
+        }
+    }
+}
+
 // ── Show Note Editor Modal ──
 
-export function showNoteEditor(existingNoteId = null, locationType = 'placed', locationId = null, { initialText = null, onClose = null } = {}) {
+export function showNoteEditor(existingNoteId = null, locationType = 'placed', locationId = null, { initialText = null, onClose = null, placementPosition = null, placementRotation = null } = {}) {
     const existing = document.getElementById('note-editor-modal');
     if (existing) existing.remove();
 
@@ -153,11 +467,12 @@ export function showNoteEditor(existingNoteId = null, locationType = 'placed', l
                 await updateNote(existingNoteId, { text });
                 broadcastToRoom({ type: 'note_update', noteId: existingNoteId, text });
             } else {
-                // Find placement position — raycast forward from camera
-                const position = findNotePlacement();
+                // Use placement data if available, otherwise fallback to forward raycast
+                const position = placementPosition || findNotePlacement();
+                const rotation = placementRotation || null;
                 const roomId = gameState.currentRoom || 'unknown';
 
-                const result = await createNote(text, position, roomId, locationType, locationId);
+                const result = await createNote(text, position, roomId, locationType, locationId, rotation);
                 broadcastToRoom({ type: 'note_create', ...result });
 
                 // Floorboard notes — no 3D mesh, just stow animation
@@ -254,6 +569,10 @@ export function showNoteReader(noteId) {
     editBtn.style.cssText = btnStyle;
     editBtn.textContent = 'Edit';
 
+    const repositionBtn = document.createElement('button');
+    repositionBtn.style.cssText = btnStyle;
+    repositionBtn.textContent = 'Reposition';
+
     const deleteBtn = document.createElement('button');
     deleteBtn.style.cssText = btnStyle;
     deleteBtn.textContent = 'Delete';
@@ -263,6 +582,7 @@ export function showNoteReader(noteId) {
     closeBtn.textContent = 'Close';
 
     actions.appendChild(editBtn);
+    actions.appendChild(repositionBtn);
     actions.appendChild(deleteBtn);
     actions.appendChild(closeBtn);
 
@@ -287,6 +607,11 @@ export function showNoteReader(noteId) {
     editBtn.addEventListener('click', () => {
         close();
         setTimeout(() => showNoteEditor(noteId), 300);
+    });
+
+    repositionBtn.addEventListener('click', () => {
+        close();
+        setTimeout(() => enterPlacementMode(noteId), 300);
     });
 
     deleteBtn.addEventListener('click', async () => {

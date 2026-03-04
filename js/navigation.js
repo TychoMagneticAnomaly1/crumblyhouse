@@ -7,7 +7,7 @@ import { showRoomName, showDescription, showRoomMenu, hideRoomMenu, refreshRoomM
 import { isSpinning } from './flythrough.js';
 import { mansionGroup } from './model.js';
 import { promptPhotoUpload, showPhotoOptions, frameHasPhoto } from './frames.js';
-import { showNoteReader, showNoteEditor, isNoteModalOpen } from './notes.js';
+import { showNoteReader, showNoteEditor, isNoteModalOpen, isPlacementMode } from './notes.js';
 import { toggleFloorboard, closeFloorboard } from './floorboards.js';
 import { isFlyMode, cancelFlyMode } from './movement.js';
 import { isFloorboardViewerOpen, getViewerMeshes, handleViewerItemClick, closeFloorboardViewer, hideFloorboardActions } from './floorboard-viewer.js';
@@ -288,8 +288,8 @@ function handleTap(clientX, clientY) {
     if (!gameState.inputEnabled) return;
     if (gameState.isTransitioning) return;
 
-    // Block navigation clicks while gallery or note modal is open
-    if (isGalleryOpen() || isNoteModalOpen()) return;
+    // Block navigation clicks while gallery, note modal, or placement mode is open
+    if (isGalleryOpen() || isNoteModalOpen() || isPlacementMode()) return;
 
     // If inspecting an object, any tap returns to previous position
     if (inspectState) {
@@ -555,6 +555,8 @@ function onPointerUp(event) {
     touch.active = false;
 
     if (!touch.moved) {
+        // Don't fire navigation taps during placement mode — placement handles its own clicks
+        if (isPlacementMode()) return;
         handleTap(event.clientX, event.clientY);
     }
 }
