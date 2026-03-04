@@ -188,7 +188,7 @@ export const rooms = {
         floorY: 8.1,
         ceilingY: 13,
         skipWalls: [],
-        connections: ['stairwell', 'attic-nook'],
+        connections: ['stairwell', 'attic-nook', 'roof'],
     },
     'attic-nook': {
         name: 'The Attic Nook',
@@ -199,6 +199,46 @@ export const rooms = {
         ceilingY: 11,
         skipWalls: [],
         connections: ['attic'],
+    },
+
+    // ── Roof ──
+    // Accessed via ladder from attic. Roof surface at y≈11.9, floorY=12.0.
+    // Covers the full mansion footprint.
+
+    'roof': {
+        name: 'The Roof',
+        description: 'Open sky above the mansion. The entire estate spreads below — gardens, the guest house, distant trees.',
+        floor: 3,
+        bounds: { x: -14, z: 13, width: 29, depth: 28 },
+        floorY: 12.0,
+        ceilingY: 26,
+        skipWalls: ['front', 'back', 'left', 'right'],
+        connections: ['attic'],
+    },
+
+    // ── Guest House ──
+    // Separate building at x:-60 to -44, z:-20 to -6.
+    // Three floor shells in GLTF, but only ground + upper are walkable.
+
+    'guest-house-ground': {
+        name: 'The Guest House',
+        description: 'A smaller dwelling beside the mansion. Modest furnishings, a fireplace. Someone lived here once.',
+        floor: 0,
+        bounds: { x: -60, z: -6, width: 16, depth: 14 },
+        floorY: 0,
+        ceilingY: 4,
+        skipWalls: [],
+        connections: ['guest-house-upper'],
+    },
+    'guest-house-upper': {
+        name: 'The Guest House — Upper Floor',
+        description: 'The upper floor of the guest house. Low ceilings, small windows. A bed, a wardrobe, a writing desk.',
+        floor: 1,
+        bounds: { x: -60, z: -6, width: 16, depth: 14 },
+        floorY: 4.1,
+        ceilingY: 8,
+        skipWalls: [],
+        connections: ['guest-house-ground'],
     },
 };
 
@@ -224,6 +264,9 @@ export const roomSequence = [
     'bathroom-upper',
     'attic',
     'attic-nook',
+    'roof',
+    'guest-house-ground',
+    'guest-house-upper',
 ];
 
 // ── Room Entry Nodes ──
@@ -245,4 +288,7 @@ export const roomEntryNodes = {
     'bathroom-upper': 'bathroom-upper-entry',
     'attic': 'attic-entry',
     'attic-nook': 'attic-nook-entry',
+    'roof': 'roof-entry',
+    'guest-house-ground': 'guest-house-entry',
+    'guest-house-upper': 'guest-house-upper-entry',
 };

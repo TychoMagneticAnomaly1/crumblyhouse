@@ -26,9 +26,10 @@ let ghostAnimFrame = null;
 // ── Floor → room grouping ──
 
 const floorRooms = {
-    '0': ['grand-foyer', 'living-room', 'drawing-room', 'kitchen', 'hallway', 'bathroom-ground', 'study', 'stairwell'],
-    '1': ['upstairs-hallway', 'music-room', 'sitting-room', 'bedroom', 'bathroom-upper'],
+    '0': ['grand-foyer', 'living-room', 'drawing-room', 'kitchen', 'hallway', 'bathroom-ground', 'study', 'stairwell', 'guest-house-ground'],
+    '1': ['upstairs-hallway', 'music-room', 'sitting-room', 'bedroom', 'bathroom-upper', 'guest-house-upper'],
     '2': ['attic', 'attic-nook'],
+    '3': ['roof'],
 };
 
 // ── Blueprint colors ──
@@ -123,6 +124,7 @@ function drawHouseElevation(cw, ch) {
     ctx.fillText('G', cx + 90, baseY - 8);
     ctx.fillText('1F', cx + 90, baseY - 27);
     ctx.fillText('A', cx + 45, baseY - 45);
+    ctx.fillText('R', cx, baseY - 58);
 
     // Highlight current floor
     ctx.fillStyle = 'rgba(74, 158, 255, 0.12)';
@@ -133,6 +135,15 @@ function drawHouseElevation(cw, ch) {
         ctx.moveTo(cx - 90, baseY - 38);
         ctx.lineTo(cx, baseY - 56);
         ctx.lineTo(cx + 90, baseY - 38);
+        ctx.closePath();
+        ctx.fill();
+    }
+    if (currentFloor === 3) {
+        // Roof — highlight the peak area above the attic triangle
+        ctx.beginPath();
+        ctx.moveTo(cx - 30, baseY - 50);
+        ctx.lineTo(cx, baseY - 60);
+        ctx.lineTo(cx + 30, baseY - 50);
         ctx.closePath();
         ctx.fill();
     }
@@ -469,9 +480,8 @@ function onCanvasClick(e) {
 
 function onGoOutside() {
     closeMap();
-    if (canReverseFlythrough()) {
-        startReverseFlythrough();
-    }
+    // Fly to the front porch — player can walk around from there
+    transitionToNode('porch');
 }
 
 // ── Open / Close ──

@@ -104,7 +104,7 @@ const etherealFragmentShader = `
 
 // ── Create ghost — a fading glow, no visible feet or solid form ──
 
-function createGhostSheet() {
+export function createGhostSheet() {
     const group = new THREE.Group();
 
     // Body — tapered wisp that fades toward the bottom, no feet
@@ -167,7 +167,7 @@ function createGhostSheet() {
 }
 
 // Animate the fabric — gentle breeze ripple on the wispy sheet
-function animateSheet(group, time) {
+export function animateSheet(group, time) {
     const body = group.userData.bodyMesh;
     if (!body) return;
 
@@ -531,7 +531,7 @@ function updateInteriorGhost(delta) {
 
 // ── Helpers ──
 
-function setGhostOpacity(ghost, factor) {
+export function setGhostOpacity(ghost, factor) {
     const body = ghost.userData.bodyMesh;
     if (body) {
         if (body.material.uniforms) {

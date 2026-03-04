@@ -94,7 +94,7 @@ export function createHalftoneComposer(renderer, sceneRef, cameraRef) {
     // No target — we control focusDistance ourselves.
     _dof = new DepthOfFieldEffect(cameraRef, {
         focusDistance: 0.01,    // overridden each frame
-        focusRange: 0.06,      // moderate sharp zone — center clear, edges melt
+        focusRange: 0.22,      // wide sharp zone — soft dream edges
         bokehScale: 3.5,       // visible but not overwhelming
         resolutionScale: 1.0,
     });
@@ -104,13 +104,13 @@ export function createHalftoneComposer(renderer, sceneRef, cameraRef) {
 
     // ── Godrays — volumetric sun light ──
     _godraysPass = new GodraysPass(sunLight, cameraRef, {
-        density: 1 / 96,
-        maxDensity: 0.6,
-        edgeStrength: 0,
-        edgeRadius: 1,
+        density: 0.026,
+        maxDensity: 0.73,
+        edgeStrength: 5,
+        edgeRadius: 3.3,
         distanceAttenuation: 0,
-        color: new THREE.Color(0xffcc77),
-        raymarchSteps: 80,
+        color: new THREE.Color(0xFCDCA2),
+        raymarchSteps: 133,
         blur: true,
         gammaCorrection: true,
     });
@@ -129,7 +129,7 @@ export function createHalftoneComposer(renderer, sceneRef, cameraRef) {
     // ── Brightness / Contrast ──
     _contrast = new BrightnessContrastEffect({
         brightness: 0,
-        contrast: 0.05,
+        contrast: 0.03,
     });
     const contrastPass = new EffectPass(cameraRef, _contrast);
     composer.addPass(contrastPass);
@@ -142,7 +142,7 @@ export function createHalftoneComposer(renderer, sceneRef, cameraRef) {
     });
 
     _chromatic = new ChromaticAberrationEffect({
-        offset: new THREE.Vector2(0.0015, 0.0015),
+        offset: new THREE.Vector2(0.0075, 0.001),
         radialModulation: true,
         modulationOffset: 0.15,
     });
@@ -216,6 +216,8 @@ export function renderHalftone() {
 
 // ── Expose effect refs for the control panel ──
 export function getPostProcessingRefs() {
+    // Expose godrays for console inspection
+    if (_godraysPass) window._godraysPass = _godraysPass;
     return {
         dof: _dof,
         godraysPass: _godraysPass,

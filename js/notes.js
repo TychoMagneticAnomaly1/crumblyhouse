@@ -5,17 +5,24 @@
 import * as THREE from 'three';
 import { scene, camera, furnitureGroup } from './scene.js';
 import { createNote, listNotes, updateNote, deleteNote } from './api.js';
+import { broadcastToRoom } from './multiplayer.js';
 import { gameState } from './main.js';
 import { rooms } from './data/rooms.js';
+import { showNoteStowAnimation } from './floorboard-viewer.js';
 
 const gsap = window.gsap;
 
 // All note meshes, keyed by API id
 const noteMap = new Map();
 
+// ── Check if a note modal is open (editor or reader) ──
+export function isNoteModalOpen() {
+    return !!(document.getElementById('note-editor-modal') || document.getElementById('note-reader-modal'));
+}
+
 // ── Note 3D Object ──
 
-function createNoteMesh(noteData) {
+export function createNoteMesh(noteData) {
     const group = new THREE.Group();
     group.name = `note-${noteData.id}`;
     group.userData.type = 'note';
@@ -56,6 +63,8 @@ export async function initNotes() {
     try {
         const notes = await listNotes();
         for (const note of notes) {
+            // Floorboard notes are revealed only when the board is opened
+            if (note.locationType === 'floorboard') continue;
             createNoteMesh(note);
         }
         console.log(`Notes initialized — ${noteMap.size} notes loaded`);
@@ -66,7 +75,7 @@ export async function initNotes() {
 
 // ── Show Note Editor Modal ──
 
-export function showNoteEditor(existingNoteId = null) {
+export function showNoteEditor(existingNoteId = null, locationType = 'placed', locationId = null, { initialText = null, onClose = null } = {}) {
     const existing = document.getElementById('note-editor-modal');
     if (existing) existing.remove();
 
@@ -83,6 +92,7 @@ export function showNoteEditor(existingNoteId = null) {
     textarea.maxLength = 2000;
     textarea.placeholder = 'Write something...';
     if (editData) textarea.value = editData.data.text;
+    else if (initialText) textarea.value = initialText;
 
     const actions = document.createElement('div');
     actions.id = 'note-actions';
@@ -91,7 +101,7 @@ export function showNoteEditor(existingNoteId = null) {
     cancelBtn.textContent = 'Cancel';
 
     const saveBtn = document.createElement('button');
-    saveBtn.textContent = editData ? 'Update' : 'Save';
+    saveBtn.textContent = (editData || initialText) ? 'Update' : 'Save';
 
     actions.appendChild(cancelBtn);
     actions.appendChild(saveBtn);
@@ -115,7 +125,10 @@ export function showNoteEditor(existingNoteId = null) {
             y: '100%',
             duration: 0.3,
             ease: 'power2.in',
-            onComplete: () => modal.remove(),
+            onComplete: () => {
+                modal.remove();
+                if (onClose) onClose();
+            },
         });
     };
 
@@ -130,16 +143,30 @@ export function showNoteEditor(existingNoteId = null) {
 
         try {
             if (editData) {
-                // Update existing note
-                const updated = await updateNote(editData.data.id, text);
+                // Update existing note (3D scene note)
+                const updated = await updateNote(editData.data.id, { text });
                 editData.data.text = text;
                 editData.group.userData.noteText = text;
+                broadcastToRoom({ type: 'note_update', noteId: editData.data.id, text });
+            } else if (existingNoteId && initialText) {
+                // Update existing note (floorboard viewer note — not in noteMap)
+                await updateNote(existingNoteId, { text });
+                broadcastToRoom({ type: 'note_update', noteId: existingNoteId, text });
             } else {
                 // Find placement position — raycast forward from camera
                 const position = findNotePlacement();
                 const roomId = gameState.currentRoom || 'unknown';
 
-                const result = await createNote(text, position, roomId, 'placed', null);
+                const result = await createNote(text, position, roomId, locationType, locationId);
+                broadcastToRoom({ type: 'note_create', ...result });
+
+                // Floorboard notes — no 3D mesh, just stow animation
+                if (locationType === 'floorboard') {
+                    close();
+                    showNoteStowAnimation(text);
+                    return;
+                }
+
                 createNoteMesh(result);
             }
         } catch (err) {
@@ -266,22 +293,34 @@ export function showNoteReader(noteId) {
         close();
         try {
             await deleteNote(noteId);
-            const entry = noteMap.get(noteId);
-            if (entry) {
-                furnitureGroup.remove(entry.group);
-                // Dispose geometry and materials
-                entry.group.traverse((child) => {
-                    if (child.isMesh) {
-                        child.geometry?.dispose();
-                        child.material?.dispose();
-                    }
-                });
-                noteMap.delete(noteId);
-            }
+            removeNoteFromScene(noteId);
+            broadcastToRoom({ type: 'note_delete', noteId });
         } catch (err) {
             console.error('Note delete failed:', err);
         }
     });
+}
+
+// ── Remote sync helpers — called by multiplayer.js ──
+
+export function updateNoteInScene(noteId, text) {
+    const entry = noteMap.get(noteId);
+    if (!entry) return;
+    entry.data.text = text;
+    entry.group.userData.noteText = text;
+}
+
+export function removeNoteFromScene(noteId) {
+    const entry = noteMap.get(noteId);
+    if (!entry) return;
+    furnitureGroup.remove(entry.group);
+    entry.group.traverse((child) => {
+        if (child.isMesh) {
+            child.geometry?.dispose();
+            child.material?.dispose();
+        }
+    });
+    noteMap.delete(noteId);
 }
 
 // ── Check if a note exists by id ──

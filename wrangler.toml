@@ -5,14 +5,21 @@ compatibility_date = "2024-01-01"
 [assets]
 directory = "."
 
-# Create these with:
-#   wrangler kv namespace create CRUMBLY_KV
-#   wrangler r2 bucket create crumbly-uploads
+[[kv_namespaces]]
+binding = "CRUMBLY_KV"
+id = "a67eba55600146d6accb538a7d51a0cf"
 
-# [[kv_namespaces]]
-# binding = "CRUMBLY_KV"
-# id = "<paste id from wrangler kv namespace create>"
+[[r2_buckets]]
+binding = "CRUMBLY_R2"
+bucket_name = "crumbly-uploads"
 
-# [[r2_buckets]]
-# binding = "CRUMBLY_R2"
-# bucket_name = "crumbly-uploads"
+# ── Durable Objects (multiplayer presence) ──
+
+[durable_objects]
+bindings = [
+    { name = "CRUMBLY_ROOM", class_name = "CrumblyRoom" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["CrumblyRoom"]

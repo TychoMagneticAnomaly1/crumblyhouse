@@ -4,18 +4,22 @@ import { renderer, onResize, checkResize, setResizeCallback } from './renderer.j
 import { buildAllFrames } from './furniture.js';
 import { initFrames } from './frames.js';
 import { initNotes, showNoteEditor } from './notes.js';
-import { generateFloorboards, updateFloorboardProximity } from './floorboards.js';
+import { generateFloorboards, updateFloorboardProximity, initFloorboardUI, initFloorboardContentSync } from './floorboards.js';
+import { updateFloorboardViewer } from './floorboard-viewer.js';
 import { initExteriorParticles, updateParticles } from './particles.js';
 import { loadMansionModel } from './model.js';
-import { initNavigation, updateLookAround, updateHotspots, getCameraYawPitch, setCameraYawPitch, syncLookFromCamera, isUserLooking } from './navigation.js';
-import { initMovement, updateMovement, isPlayerMoving } from './movement.js';
+import { initNavigation, updateLookAround, updateHotspots, getCameraYawPitch, setCameraYawPitch, syncLookFromCamera, isUserLooking, transitionToNode } from './navigation.js';
+import { initMovement, updateMovement, isPlayerMoving, toggleWallCollision } from './movement.js';
 import { rooms } from './data/rooms.js';
+import { cameraNodes } from './data/nodes.js';
 import { createHalftoneComposer, resizeHalftone, renderHalftone, initRenderRefs, updateTiltShiftFocus, setTiltShiftExterior, setTiltShiftInterior, setGodraysIntensity } from './halftone.js';
 import { initGhost, updateGhost, getGhostPositionInRoom, triggerGhostDoorwayPass, enableInteriorGhost } from './ghost.js';
-import { startIntro, updateIntroSpin, isIntroComplete, isSpinning, canFlythrough, startFlythrough, registerGhostDoorwayCallback, registerFlythroughLandCallback } from './flythrough.js';
-import { initControls } from './controls.js';
+import { startIntro, updateIntroSpin, isIntroComplete, isSpinning, canFlythrough, startFlythrough, registerGhostDoorwayCallback, registerFlythroughLandCallback, skipIntroAndFlythrough } from './flythrough.js';
+import { initControls, isControlPanelOpen } from './controls.js';
+import { initMultiplayer, updateMultiplayer } from './multiplayer.js';
 import { initMap } from './map.js';
-import './ui.js';
+import { toggleGallery, isGalleryOpen } from './gallery.js';
+import { showRoomName, showDescription, refreshRoomMenu, showRoomMenu } from './ui.js';
 
 // ── Game State ──
 
@@ -36,10 +40,10 @@ export const gameState = {
 // Exterior: generous near distance, fades distant terrain.
 // Interior: tighter fog for claustrophobic atmosphere.
 
-const FOG_COLOR = 0x8a8280;   // one world, one fog color — matches sky
+const FOG_COLOR = 0x705a4d;   // warm dawn fog — matches sky at hour 6
 
 export function setFogExterior() {
-    scene.fog = new THREE.Fog(FOG_COLOR, 15, 120);
+    scene.fog = new THREE.Fog(FOG_COLOR, 0, 112);
 }
 
 export function setFogInterior() {
@@ -70,10 +74,72 @@ async function buildWorld() {
 
     // Place interactive floorboards
     generateFloorboards();
+    initFloorboardUI();
+    initFloorboardContentSync(); // async — marks boards with content from API
 
     // Frames disabled for now — will be replaced
     // initFrames();
     initNotes();
+
+    createSkeletonKey();
+}
+
+// ── Standalone Skeleton Key ──
+// Procedural key placed on the bedroom floor inside the wardrobe.
+// Pickup is handled by navigation.js raycasting (userData.type === 'key').
+
+function createSkeletonKey() {
+    const mat = new THREE.MeshStandardMaterial({
+        color: 0x0a0a0f,
+        emissive: 0xffd080,
+        emissiveIntensity: 2.0,
+        roughness: 1.0,
+        side: THREE.DoubleSide,
+    });
+
+    const key = new THREE.Group();
+    key.name = 'skeleton-key';
+    key.userData.type = 'key';
+
+    // Shaft — round bar lying flat (rotated Z)
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.3, 8), mat);
+    shaft.rotation.z = Math.PI / 2;
+    key.add(shaft);
+
+    // Bow — ornate ring handle
+    const bow = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.01, 16, 24), mat);
+    bow.rotation.y = Math.PI / 2;
+    bow.position.x = 0.19;
+    key.add(bow);
+
+    // Collar — disc at bow-shaft junction
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.02, 8), mat);
+    collar.rotation.z = Math.PI / 2;
+    collar.position.x = 0.13;
+    key.add(collar);
+
+    // Bit — three teeth at the end
+    const tooth1 = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.005, 0.03), mat);
+    tooth1.position.set(-0.14, -0.012, 0);
+    key.add(tooth1);
+
+    const tooth2 = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.005, 0.025), mat);
+    tooth2.position.set(-0.12, -0.012, 0);
+    key.add(tooth2);
+
+    const tooth3 = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.005, 0.02), mat);
+    tooth3.position.set(-0.10, -0.012, 0);
+    key.add(tooth3);
+
+    // Position inside the bedroom wardrobe (second floor)
+    key.position.set(-12.5, 4.105, -3.5);
+    key.rotation.y = 0.4;
+    furnitureGroup.add(key);
+
+    // Warm glow above the key
+    const glow = new THREE.PointLight(0xffd080, 4.0, 6);
+    glow.position.set(-12.5, 4.4, -3.5);
+    furnitureGroup.add(glow);
 }
 
 // ── Ghost Camera Tracking ──
@@ -155,7 +221,7 @@ ghostRimLight.castShadow = false;
 scene.add(ghostRimLight);
 
 // Multiplier for control panel — the animation loop reads this each frame
-export const ghostLightMult = { value: 1.0 };
+export const ghostLightMult = { value: 2.95 };
 
 // ── Animation Loop ──
 
@@ -203,18 +269,159 @@ function animate(time) {
 
     // Update ghost animation
     updateGhost(delta);
+    updateMultiplayer(delta);
 
-    // Camera tracks ghost when it's in the same room — gentle pull
-    updateGhostCameraLook(delta);
+    // Camera ghost-tracking disabled — player controls their own view
 
-    // Floorboard proximity highlights
+    // Floorboard proximity highlights + 3D viewer float
     updateFloorboardProximity();
+    updateFloorboardViewer();
 
     // Update DOF focus — always runs, same dreamy blur everywhere
     updateTiltShiftFocus();
 
     // Render
     renderHalftone();
+}
+
+// ── Position History (for J key jump-back) ──
+
+const positionHistory = [];
+const MAX_HISTORY = 20;
+
+export function pushPositionHistory() {
+    const entry = {
+        x: camera.position.x,
+        y: camera.position.y,
+        z: camera.position.z,
+        room: gameState.currentRoom,
+        node: gameState.currentNode,
+    };
+
+    // Don't push duplicates (same node or very close position)
+    if (positionHistory.length > 0) {
+        const last = positionHistory[positionHistory.length - 1];
+        if (last.node === entry.node) return;
+        const dx = last.x - entry.x;
+        const dy = last.y - entry.y;
+        const dz = last.z - entry.z;
+        if (dx * dx + dy * dy + dz * dz < 1.0) return;
+    }
+
+    positionHistory.push(entry);
+    if (positionHistory.length > MAX_HISTORY) positionHistory.shift();
+}
+
+function jumpBack() {
+    if (gameState.isTransitioning) return;
+    if (!gameState.inputEnabled) return;
+    if (positionHistory.length < 2) return; // need at least a previous entry
+
+    // Pop the current position, then peek at the previous one
+    positionHistory.pop();
+    const prev = positionHistory[positionHistory.length - 1];
+    if (!prev) return;
+
+    // If we have a camera node for this position, transition to it
+    if (prev.node && cameraNodes[prev.node]) {
+        transitionToNode(prev.node);
+    } else {
+        // Direct camera move to saved position
+        const gsap = window.gsap;
+        gameState.isTransitioning = true;
+        gameState.inputEnabled = false;
+
+        gsap.to(camera.position, {
+            x: prev.x,
+            y: prev.y,
+            z: prev.z,
+            duration: 1.0,
+            ease: 'power2.inOut',
+            onComplete: () => {
+                gameState.isTransitioning = false;
+                gameState.inputEnabled = true;
+                if (prev.room) gameState.currentRoom = prev.room;
+                syncLookFromCamera();
+            },
+        });
+    }
+}
+
+// ── Quick Refresh (R key) ──
+// Saves current camera position to sessionStorage, reloads page.
+// On init, detects saved position and skips intro/flythrough.
+
+const RESTORE_KEY = 'crumbly-restore-position';
+
+function savePositionAndReload() {
+    const state = {
+        x: camera.position.x,
+        y: camera.position.y,
+        z: camera.position.z,
+        room: gameState.currentRoom,
+        node: gameState.currentNode,
+        inventory: gameState.inventory,
+        discoveredRooms: gameState.discoveredRooms,
+    };
+    sessionStorage.setItem(RESTORE_KEY, JSON.stringify(state));
+    location.reload();
+}
+
+function tryRestorePosition() {
+    const raw = sessionStorage.getItem(RESTORE_KEY);
+    if (!raw) return false;
+
+    sessionStorage.removeItem(RESTORE_KEY);
+
+    try {
+        const saved = JSON.parse(raw);
+
+        // Skip intro + flythrough — set all flags as if we've already entered
+        skipIntroAndFlythrough();
+
+        // Set interior fog + DOF
+        setFogInterior();
+
+        // Restore camera position
+        camera.position.set(saved.x, saved.y, saved.z);
+
+        // Restore game state
+        gameState.currentRoom = saved.room || null;
+        gameState.currentNode = saved.node || 'foyer-entry';
+        gameState.inputEnabled = true;
+        gameState.isTransitioning = false;
+        if (saved.inventory) gameState.inventory = saved.inventory;
+        if (saved.discoveredRooms) gameState.discoveredRooms = saved.discoveredRooms;
+
+        // Sync FPV yaw/pitch from camera direction
+        syncLookFromCamera();
+
+        // Show room UI
+        if (saved.room) {
+            const room = rooms[saved.room];
+            if (room) {
+                showRoomName(room.name);
+                refreshRoomMenu(saved.room);
+                showRoomMenu();
+            }
+        }
+
+        // Show "New Note" button
+        const nb = document.getElementById('new-note-btn');
+        if (nb) nb.classList.add('visible');
+
+        // Hide loading screen immediately
+        const loadingEl = document.getElementById('loading');
+        if (loadingEl) {
+            loadingEl.classList.add('hidden');
+            setTimeout(() => loadingEl.remove(), 200);
+        }
+
+        console.log(`Crumbly — restored position in ${saved.room || 'exterior'}`);
+        return true;
+    } catch {
+        return false;
+    }
 }
 
 // ── Initialize ──
@@ -266,6 +473,36 @@ async function init() {
     // Initialize map overlay (floor selector, room tap, ghost dot)
     initMap();
 
+    // ── Keyboard Shortcuts ──
+
+    document.addEventListener('keydown', (e) => {
+        // Don't trigger shortcuts while typing in an input
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+
+        switch (e.key.toLowerCase()) {
+            // G — toggle gallery overlay
+            case 'g':
+                toggleGallery();
+                break;
+
+            // R — quick refresh (reload but skip flythrough, return to current position)
+            case 'r':
+                savePositionAndReload();
+                break;
+
+            // J — jump back to previous position
+            case 'j':
+                jumpBack();
+                break;
+
+            // C — toggle wall collision (walk through walls vs. solid walls)
+            case 'c': {
+                const enabled = toggleWallCollision();
+                showDescription(enabled ? 'Wall collision on' : 'Wall collision off');
+                break;
+            }
+    });
+
     // Wire up "New Note" button
     const noteBtn = document.getElementById('new-note-btn');
     if (noteBtn) {
@@ -291,30 +528,35 @@ async function init() {
         setTiltShiftInterior();
         // Fade up godrays inside — warm light streaming through windows
         setGodraysIntensity(1.0);
-        // Interior ghost appears after a delay — exterior ghosts have time to finish
-        setTimeout(() => enableInteriorGhost(), 10000);
+        // Interior ghost disabled — ghosts only represent other visitors
+        // Connect to multiplayer presence — see other visitors as ghosts
+        initMultiplayer();
     });
 
-    registerGhostDoorwayCallback(() => {
-        triggerGhostDoorwayPass();
-    });
+    // Doorway ghost pass disabled — no interior ghost
 
-    // Start cinematic intro
-    startIntro();
+    // Check for saved position (R key quick refresh) — skip intro if restoring
+    const restored = tryRestorePosition();
 
-    // Enable godrays during orbit so they're visible for tuning
-    setGodraysIntensity(1.0);
+    if (!restored) {
+        // Start cinematic intro
+        startIntro();
 
-    // Click/tap to enter — triggers entry sequence once intro orbit begins
-    const handleEnterClick = () => {
-        if (isIntroComplete() && canFlythrough()) {
-            startFlythrough();
-            document.removeEventListener('click', handleEnterClick);
-            document.removeEventListener('touchend', handleEnterClick);
-        }
-    };
-    document.addEventListener('click', handleEnterClick);
-    document.addEventListener('touchend', handleEnterClick);
+        // Enable godrays during orbit so they're visible for tuning
+        setGodraysIntensity(1.0);
+
+        // Click/tap to enter — triggers entry sequence once intro orbit begins
+        const handleEnterClick = () => {
+            if (isControlPanelOpen()) return; // Don't enter while tuning settings
+            if (isIntroComplete() && canFlythrough()) {
+                startFlythrough();
+                document.removeEventListener('click', handleEnterClick);
+                document.removeEventListener('touchend', handleEnterClick);
+            }
+        };
+        document.addEventListener('click', handleEnterClick);
+        document.addEventListener('touchend', handleEnterClick);
+    }
 
     // Start game loop
     requestAnimationFrame(animate);

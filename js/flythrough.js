@@ -545,3 +545,24 @@ export function isFlyingThrough() {
 export function canReverseFlythrough() {
     return hasFlown && !isFlying && !gameState.isTransitioning;
 }
+
+// ── Skip intro + flythrough ──
+// Called when restoring a saved position (e.g., quick refresh).
+// Sets all state flags as if the flythrough had already completed.
+
+export function skipIntroAndFlythrough() {
+    introComplete = true;
+    introSpinning = false;
+    hasFlown = true;
+    isFlying = false;
+
+    // Hide title overlay immediately
+    const titleOverlay = document.getElementById('title-overlay');
+    if (titleOverlay) {
+        titleOverlay.classList.add('hidden');
+        titleOverlay.style.display = 'none';
+    }
+
+    // Fire the land callback (sets up interior DOF, godrays, multiplayer, etc.)
+    if (flythroughLandCallback) flythroughLandCallback();
+}

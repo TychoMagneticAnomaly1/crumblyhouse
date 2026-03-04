@@ -9,6 +9,7 @@ import { renderer } from './renderer.js';
 import { getPostProcessingRefs } from './halftone.js';
 import { ghostLightMult } from './main.js';
 import { materialUniforms } from './model.js';
+import { loadSettings, saveSettings } from './api.js';
 
 const STORAGE_KEY = 'crumbly-world-settings';
 
@@ -60,8 +61,8 @@ function timeOfDayLerp(hour) {
         const t = (hour - 5) / 2;
         sunColor = sunColors.dawn.clone().lerp(sunColors.morning, t);
         intensity = 0.3 + t * 0.7;
-        ambientIntensity = 0.03 + t * 0.03;
-        hemiIntensity = 0.04 + t * 0.04;
+        ambientIntensity = 0.08 + t * 0.10;
+        hemiIntensity = 0.10 + t * 0.10;
         windowMult = 0.3 + t * 0.4;
         windowColor = new THREE.Color(0xff8844).lerp(new THREE.Color(0xffaa66), t);
         fogColor = new THREE.Color(0x4a3a30).lerp(new THREE.Color(0x8a7060), t);
@@ -77,8 +78,8 @@ function timeOfDayLerp(hour) {
         const t = (hour - 7) / 3;
         sunColor = sunColors.morning.clone().lerp(sunColors.noon, t);
         intensity = 1.0 + t * 0.4;
-        ambientIntensity = 0.06 + t * 0.02;
-        hemiIntensity = 0.08 + t * 0.02;
+        ambientIntensity = 0.18 + t * 0.12;
+        hemiIntensity = 0.20 + t * 0.15;
         windowMult = 0.7 + t * 0.3;
         windowColor = new THREE.Color(0xffaa66).lerp(new THREE.Color(0xffcc77), t);
         fogColor = new THREE.Color(0x8a7060).lerp(new THREE.Color(0x8a8280), t);
@@ -93,8 +94,8 @@ function timeOfDayLerp(hour) {
     } else if (hour >= 10 && hour < 14) {
         sunColor = sunColors.noon.clone();
         intensity = 1.4;
-        ambientIntensity = 0.08;
-        hemiIntensity = 0.10;
+        ambientIntensity = 0.30;
+        hemiIntensity = 0.35;
         windowMult = 1.0;
         windowColor = new THREE.Color(0xffcc77);
         fogColor = new THREE.Color(0x8a8280);
@@ -103,8 +104,8 @@ function timeOfDayLerp(hour) {
         const t = (hour - 14) / 3;
         sunColor = sunColors.noon.clone().lerp(sunColors.evening, t);
         intensity = 1.4 - t * 0.4;
-        ambientIntensity = 0.08 - t * 0.02;
-        hemiIntensity = 0.10 - t * 0.02;
+        ambientIntensity = 0.30 - t * 0.10;
+        hemiIntensity = 0.35 - t * 0.12;
         windowMult = 1.0 - t * 0.3;
         windowColor = new THREE.Color(0xffcc77).lerp(new THREE.Color(0xffaa55), t);
         fogColor = new THREE.Color(0x8a8280).lerp(new THREE.Color(0x8a7060), t);
@@ -120,8 +121,8 @@ function timeOfDayLerp(hour) {
         const t = (hour - 17) / 2;
         sunColor = sunColors.evening.clone().lerp(sunColors.dusk, t);
         intensity = 1.0 - t * 0.7;
-        ambientIntensity = 0.06 - t * 0.03;
-        hemiIntensity = 0.08 - t * 0.05;
+        ambientIntensity = 0.20 - t * 0.12;
+        hemiIntensity = 0.23 - t * 0.15;
         windowMult = 0.7 - t * 0.5;
         windowColor = new THREE.Color(0xffaa55).lerp(new THREE.Color(0xff5522), t);
         fogColor = new THREE.Color(0x8a7060).lerp(new THREE.Color(0x3a2a28), t);
@@ -185,9 +186,18 @@ function timeOfDayLerp(hour) {
     return { elevation, sunColor, intensity, ambientIntensity, hemiIntensity, fogColor, sky, windowMult, windowColor };
 }
 
+let _gui = null;
+
+export function isControlPanelOpen() {
+    return _gui ? !_gui._hidden : false;
+}
+
 export function initControls() {
     const gui = new GUI({ title: 'World Controls', width: 300 });
+    _gui = gui;
     gui.domElement.style.zIndex = '1000';
+    gui.domElement.style.maxHeight = '95vh';
+    gui.domElement.style.overflowY = 'auto';
     gui.hide(); // Hidden by default — press ` (backtick) to toggle
 
     document.addEventListener('keydown', (e) => {
@@ -203,18 +213,35 @@ export function initControls() {
     // ═══════════════════════════════════
 
     const presetActions = {
-        save() {
+        async save() {
             const data = gui.save();
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-            console.log('%c✓ Settings saved to localStorage', 'color: #ffcc77; font-weight: bold');
+            try {
+                await saveSettings(data);
+                console.log('%c✓ Settings saved to server', 'color: #ffcc77; font-weight: bold');
+            } catch (e) {
+                // Fall back to localStorage if API fails
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+                console.log('%c✓ Settings saved to localStorage (server unavailable)', 'color: #ffcc77');
+            }
         },
-        loadSaved() {
-            const raw = localStorage.getItem(STORAGE_KEY);
-            if (raw) {
-                gui.load(JSON.parse(raw));
-                console.log('%c✓ Custom settings loaded', 'color: #ffcc77; font-weight: bold');
-            } else {
-                console.warn('No saved settings found');
+        async loadSaved() {
+            try {
+                const data = await loadSettings();
+                if (data) {
+                    gui.load(data);
+                    console.log('%c✓ Settings loaded from server', 'color: #ffcc77; font-weight: bold');
+                } else {
+                    console.warn('No saved settings on server');
+                }
+            } catch (e) {
+                // Fall back to localStorage
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) {
+                    gui.load(JSON.parse(raw));
+                    console.log('%c✓ Settings loaded from localStorage (server unavailable)', 'color: #ffcc77');
+                } else {
+                    console.warn('No saved settings found');
+                }
             }
         },
         resetDefaults() {
@@ -230,6 +257,8 @@ export function initControls() {
                 hemi: { sky: '#' + hemi.color.getHexString(), ground: '#' + hemi.groundColor.getHexString(), intensity: hemi.intensity },
                 fog: { color: '#' + scene.fog.color.getHexString(), near: scene.fog.near, far: scene.fog.far },
                 godrays: refs.godraysPass ? { ...refs.godraysPass.lastParams } : null,
+                sunPosition: { x: sunLight.position.x, y: sunLight.position.y, z: sunLight.position.z },
+                shadowFrustum: { left: sunLight.shadow.camera.left, right: sunLight.shadow.camera.right, top: sunLight.shadow.camera.top, bottom: sunLight.shadow.camera.bottom },
                 ghostLightMult: ghostLightMult.value,
                 bounceMult: bounceParams.multiplier,
                 textureSaturation: materialUniforms.textureSaturation.value,
@@ -282,11 +311,11 @@ export function initControls() {
     // ═══════════════════════════════════
 
     const timeFolder = gui.addFolder('Time of Day');
-    const timeParams = { hour: 10.0 };
+    const timeParams = { hour: 6.0 };
 
     const sunState = {
-        distance: 200,
-        azimuth: Math.atan2(sunLight.position.x, sunLight.position.z),
+        distance: 205,
+        azimuth: -Math.PI,
     };
 
     function updateSunPosition(elevation, azimuth, distance) {
@@ -356,8 +385,8 @@ export function initControls() {
 
         function updateGodrays() { gp.setParams(grp); }
 
-        godraysFolder.add(grp, 'maxDensity', 0, 3, 0.01).name('Intensity').onChange(updateGodrays);
-        godraysFolder.add(grp, 'density', 0, 0.05, 0.0002).name('Density').onChange(updateGodrays);
+        godraysFolder.add(grp, 'maxDensity', 0, 5, 0.01).name('Intensity').onChange(updateGodrays);
+        godraysFolder.add(grp, 'density', 0, 0.15, 0.0005).name('Density').onChange(updateGodrays);
         godraysFolder.add(grp, 'edgeStrength', 0, 5, 0.1).name('Edge Strength').onChange(updateGodrays);
         godraysFolder.add(grp, 'edgeRadius', 0, 5, 0.1).name('Edge Radius').onChange(updateGodrays);
         godraysFolder.add(grp, 'distanceAttenuation', 0, 2, 0.01).name('Distance Fade').onChange(updateGodrays);
@@ -367,6 +396,65 @@ export function initControls() {
             .onChange(v => { grp.color = new THREE.Color(v).getHex(); updateGodrays(); });
 
         godraysFolder.add(sunLight, 'intensity', 0, 5, 0.05).name('Sun Intensity');
+
+        // ── Shadow frustum controls — determines how wide/tall the godrays span ──
+        const shadowCam = sunLight.shadow.camera;
+        const shadowParams = {
+            width: shadowCam.right,    // symmetric: left = -width, right = +width
+            height: shadowCam.top,     // top = height, bottom stays fixed
+        };
+
+        godraysFolder.add(shadowParams, 'width', 10, 200, 1).name('Shadow Width')
+            .onChange(v => {
+                shadowCam.left = -v;
+                shadowCam.right = v;
+                shadowCam.updateProjectionMatrix();
+            });
+
+        godraysFolder.add(shadowParams, 'height', 10, 120, 1).name('Shadow Height')
+            .onChange(v => {
+                shadowCam.top = v;
+                shadowCam.updateProjectionMatrix();
+            });
+
+        // ── Sun position — direct XYZ for precise splay tuning ──
+        const sunPos = {
+            x: sunLight.position.x,
+            y: sunLight.position.y,
+            z: sunLight.position.z,
+        };
+        function updateSunPos() {
+            sunLight.position.set(sunPos.x, sunPos.y, sunPos.z);
+        }
+        godraysFolder.add(sunPos, 'x', -200, 200, 0.5).name('Sun X').onChange(updateSunPos);
+        godraysFolder.add(sunPos, 'y', -50, 100, 0.5).name('Sun Y').onChange(updateSunPos);
+        godraysFolder.add(sunPos, 'z', -200, 200, 0.5).name('Sun Z').onChange(updateSunPos);
+
+        // ── Internal blur pass — controls how soft/spread the rays are ──
+        // Blur pass is lazily init'd on first render, so defer control creation
+        requestAnimationFrame(() => {
+            try {
+                const bp = gp.blurPass;
+                if (bp && bp.material) {
+                    const mat = bp.material;
+                    const blurSigma = mat.uniforms.bSigma;
+                    if (blurSigma) {
+                        const blurParams = { spread: blurSigma.value };
+                        godraysFolder.add(blurParams, 'spread', 0.01, 5.0, 0.01).name('Blur Spread')
+                            .onChange(v => { blurSigma.value = v; });
+                    }
+                    // Kernel size enum (0=very small, 1=small, 2=medium, 3=large, 4=very large)
+                    if (mat.defines && mat.defines.KSIZE_ENUM !== undefined) {
+                        const kernelParam = { size: mat.defines.KSIZE_ENUM };
+                        godraysFolder.add(kernelParam, 'size', 0, 4, 1).name('Blur Kernel')
+                            .onChange(v => {
+                                mat.defines.KSIZE_ENUM = v;
+                                mat.needsUpdate = true;
+                            });
+                    }
+                }
+            } catch (e) { /* blur internals not accessible */ }
+        });
     }
 
     // ═══════════════════════════════════
@@ -394,14 +482,18 @@ export function initControls() {
         .onChange(v => hemi.groundColor.set(v));
     lightFolder.add(hemi, 'intensity', 0, 0.5, 0.005).name('Hemi Intensity');
 
-    const bounceParams = { multiplier: 1.0 };
+    const bounceParams = { multiplier: 5.0 };
     const bounceOriginals = bounceLights.map(b => b.light.intensity);
-    lightFolder.add(bounceParams, 'multiplier', 0, 5, 0.05).name('Bounce Mult')
+    lightFolder.add(bounceParams, 'multiplier', 0, 10, 0.05).name('Bounce Mult')
         .onChange(v => {
             bounceLights.forEach((b, i) => {
                 b.light.intensity = bounceOriginals[i] * v;
             });
         });
+    // Apply default bounce multiplier on init
+    bounceLights.forEach((b, i) => {
+        b.light.intensity = bounceOriginals[i] * bounceParams.multiplier;
+    });
 
     lightFolder.add(ghostLightMult, 'value', 0, 5, 0.05).name('Ghost Light Mult');
 
@@ -501,15 +593,28 @@ export function initControls() {
     // AUTO-LOAD saved settings on init
     // ═══════════════════════════════════
 
-    const savedRaw = localStorage.getItem(STORAGE_KEY);
-    if (savedRaw) {
-        try {
-            gui.load(JSON.parse(savedRaw));
-            console.log('%c✓ Loaded saved custom settings', 'color: #ffcc77');
-        } catch (e) {
-            console.warn('Failed to load saved settings', e);
+    // Load saved settings from server (fall back to localStorage)
+    loadSettings().then(data => {
+        if (data) {
+            gui.load(data);
+            applyTimeOfDay(timeParams.hour);
+            console.log('%c✓ Loaded settings from server', 'color: #ffcc77');
         }
-    }
+    }).catch(() => {
+        const savedRaw = localStorage.getItem(STORAGE_KEY);
+        if (savedRaw) {
+            try {
+                gui.load(JSON.parse(savedRaw));
+                applyTimeOfDay(timeParams.hour);
+                console.log('%c✓ Loaded settings from localStorage (server unavailable)', 'color: #ffcc77');
+            } catch (e) {
+                console.warn('Failed to load saved settings', e);
+            }
+        }
+    });
+
+    // Apply time-of-day on init so scene matches the default/loaded hour
+    applyTimeOfDay(timeParams.hour);
 
     return gui;
 }

@@ -89,72 +89,71 @@ camera.lookAt(0, 3, 0);
 // Single warm directional sun, 60° behind the house — warm rim-light on edges.
 // Low ambient + hemisphere for subtle fill so shadows stay deep.
 
-// Ambient — barely there, rooms should feel dark
-export const ambientLight = new THREE.AmbientLight(0x2a1f1a, 0.08);
+// Ambient — cool blue-grey fill so shadows aren't pure black
+export const ambientLight = new THREE.AmbientLight(0x556677, 0.30);
 scene.add(ambientLight);
 
-// Directional sun — from the left side, angled behind the house
-// Strong -X so light enters through left-side windows for interior godrays.
+// Directional sun — behind, slight left — rim-lights the back-left edge of house
 // Added to mansionGroup in model.js so it rotates with the house.
 export const sunLight = new THREE.DirectionalLight(0xffcc77, 1.4);
-sunLight.position.set(-40, 3, -15); // low on horizon, left side — rays shine horizontally into windows
+sunLight.position.set(-12, 4, -40); // behind, slight left — rim-lights back-left edge of house
 sunLight.castShadow = true;
-sunLight.shadow.mapSize.width = 4096;
-sunLight.shadow.mapSize.height = 4096;
+sunLight.shadow.mapSize.width = 2048;
+sunLight.shadow.mapSize.height = 2048;
 sunLight.shadow.camera.near = 0.5;
 sunLight.shadow.camera.far = 150;
-sunLight.shadow.camera.left = -50;
-sunLight.shadow.camera.right = 50;
-sunLight.shadow.camera.top = 35;
+sunLight.shadow.camera.left = -200;
+sunLight.shadow.camera.right = 200;
+sunLight.shadow.camera.top = 56;
 sunLight.shadow.camera.bottom = -10;
-sunLight.shadow.bias = -0.001;
+sunLight.shadow.bias = -0.0005;
 // NOT added to scene here — added to mansionGroup in model.js so it rotates with the house
 
-// Hemisphere — whisper of sky/ground bounce
-export const hemi = new THREE.HemisphereLight(0x332828, 0x1a0c00, 0.10);
+// Hemisphere — sky/ground bounce for natural fill
+export const hemi = new THREE.HemisphereLight(0x667788, 0x332211, 0.35);
 scene.add(hemi);
 
 // ── Interior bounce lights ──
 // Warm fill so walls and floors aren't pure black.
 
-// Foyer — warm hint near left windows
-const bounceFoyer = new THREE.PointLight(0xffcc77, 0.6, 22, 1.5);
-bounceFoyer.position.set(-5, 2.0, -3);
+// Foyer — sun streams in from behind through back windows
+const bounceFoyer = new THREE.PointLight(0xffcc77, 0.6, 20, 1.5);
+bounceFoyer.position.set(-3, 1.5, -5);
 bounceFoyer.castShadow = false;
 scene.add(bounceFoyer);
 
-// Hallway — warm glow
-const bounceHallway = new THREE.PointLight(0xeebb66, 0.35, 20, 1.5);
-bounceHallway.position.set(-3, 1.5, -11);
+// Hallway — deeper in, dimmer sun bounce off walls
+const bounceHallway = new THREE.PointLight(0xeebb66, 0.3, 18, 1.5);
+bounceHallway.position.set(-2, 1.0, -11);
 bounceHallway.castShadow = false;
 scene.add(bounceHallway);
 
-// Left wing — facing sun, strongest pool
-const bounceLeft = new THREE.PointLight(0xffcc77, 0.75, 20, 1.5);
-bounceLeft.position.set(-9, 2.0, -6);
+// Left wing — catches more sun from back-left
+const bounceLeft = new THREE.PointLight(0xffcc77, 0.5, 16, 1.5);
+bounceLeft.position.set(-9, 1.5, -6);
 bounceLeft.castShadow = false;
 scene.add(bounceLeft);
 
 // Right wing — away from sun, dimmer
-const bounceRight = new THREE.PointLight(0xddbb88, 0.25, 16, 1.5);
-bounceRight.position.set(9, 1.5, -4);
+const bounceRight = new THREE.PointLight(0xccbb88, 0.2, 16, 1.5);
+bounceRight.position.set(9, 1.0, -4);
 bounceRight.castShadow = false;
 scene.add(bounceRight);
 
 // Upstairs — sun glow
-const bounceUpstairs = new THREE.PointLight(0xffcc77, 0.5, 22, 1.5);
-bounceUpstairs.position.set(-5, 5.5, -7);
+const bounceUpstairs = new THREE.PointLight(0xffcc77, 0.4, 20, 1.5);
+bounceUpstairs.position.set(-4, 5.5, -7);
 bounceUpstairs.castShadow = false;
 scene.add(bounceUpstairs);
 
 // Attic — faint
-const bounceAttic = new THREE.PointLight(0xccaa66, 0.25, 16, 1.5);
-bounceAttic.position.set(-3, 9.0, -6);
+const bounceAttic = new THREE.PointLight(0xccaa66, 0.15, 14, 1.5);
+bounceAttic.position.set(-2, 9.0, -6);
 bounceAttic.castShadow = false;
 scene.add(bounceAttic);
 
 // Basement — cool hint
-const bounceBasement = new THREE.PointLight(0x556677, 0.15, 14, 1.5);
+const bounceBasement = new THREE.PointLight(0x667788, 0.15, 14, 1.5);
 bounceBasement.position.set(0, -2.5, -12);
 bounceBasement.castShadow = false;
 scene.add(bounceBasement);

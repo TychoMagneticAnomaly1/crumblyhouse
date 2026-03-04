@@ -1,0 +1,10 @@
+.wrangler/
+.claude/
+.git/
+.playwright-mcp/
+node_modules/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.log
+*.jsonl

@@ -84,6 +84,7 @@
         <div id="map-container">
             <div id="map-header">Crumbly House</div>
             <div id="floor-selector">
+                <button class="floor-btn" data-floor="3">Roof</button>
                 <button class="floor-btn" data-floor="2">Attic</button>
                 <button class="floor-btn" data-floor="1">Second Floor</button>
                 <button class="floor-btn active" data-floor="0">Ground Floor</button>
@@ -91,6 +92,26 @@
             <canvas id="map-canvas"></canvas>
             <div id="map-go-outside">Go Outside</div>
         </div>
+    </div>
+
+    <!-- Gallery overlay — shows all photos & notes, press G to toggle -->
+    <div id="gallery-overlay" class="hidden">
+        <div id="gallery-container">
+            <div id="gallery-header">Collection</div>
+            <div id="gallery-tabs">
+                <button class="gallery-tab active" data-tab="all">All</button>
+                <button class="gallery-tab" data-tab="photos">Photos</button>
+                <button class="gallery-tab" data-tab="notes">Notes</button>
+            </div>
+            <div id="gallery-grid"></div>
+        </div>
+    </div>
+
+    <!-- Floorboard action bar — shows when a floorboard is open -->
+    <div id="floorboard-actions" class="hidden">
+        <button id="fb-add-photo">Add a Photo</button>
+        <button id="fb-add-note">Add a Note</button>
+        <button id="fb-close-board">Close</button>
     </div>
 
     <script type="module" src="js/main.js"></script>

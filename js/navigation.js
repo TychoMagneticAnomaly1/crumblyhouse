@@ -2,14 +2,16 @@ import * as THREE from 'three';
 import { scene, camera, hotspotGroup, interactableGroup, exteriorGroup, houseGroup, furnitureGroup } from './scene.js';
 import { cameraNodes } from './data/nodes.js';
 import { rooms } from './data/rooms.js';
-import { gameState } from './main.js';
+import { gameState, pushPositionHistory } from './main.js';
 import { showRoomName, showDescription, showRoomMenu, hideRoomMenu, refreshRoomMenu, registerRoomSelectCallback, registerGoOutsideCallback } from './ui.js';
 import { isSpinning } from './flythrough.js';
 import { mansionGroup } from './model.js';
 import { promptPhotoUpload, showPhotoOptions, frameHasPhoto } from './frames.js';
-import { showNoteReader, showNoteEditor } from './notes.js';
-import { toggleFloorboard } from './floorboards.js';
+import { showNoteReader, showNoteEditor, isNoteModalOpen } from './notes.js';
+import { toggleFloorboard, closeFloorboard } from './floorboards.js';
 import { isFlyMode, cancelFlyMode } from './movement.js';
+import { isFloorboardViewerOpen, getViewerMeshes, handleViewerItemClick, closeFloorboardViewer, hideFloorboardActions } from './floorboard-viewer.js';
+import { isGalleryOpen } from './gallery.js';
 
 const gsap = window.gsap;
 
@@ -175,6 +177,9 @@ export function transitionToNode(nodeId) {
     if (!target) return;
     if (gameState.isTransitioning) return;
 
+    // Save current position for jump-back (J key)
+    pushPositionHistory();
+
     // Cancel fly mode when starting a node transition
     if (isFlyMode()) cancelFlyMode();
 
@@ -283,6 +288,9 @@ function handleTap(clientX, clientY) {
     if (!gameState.inputEnabled) return;
     if (gameState.isTransitioning) return;
 
+    // Block navigation clicks while gallery or note modal is open
+    if (isGalleryOpen() || isNoteModalOpen()) return;
+
     // If inspecting an object, any tap returns to previous position
     if (inspectState) {
         returnFromInspect();
@@ -293,6 +301,19 @@ function handleTap(clientX, clientY) {
     mouse.y = -(clientY / window.innerHeight) * 2 + 1;
 
     raycaster.setFromCamera(mouse, camera);
+
+    // 0. If floorboard viewer is open, raycast its meshes first
+    if (isFloorboardViewerOpen()) {
+        const viewerHits = raycaster.intersectObjects(getViewerMeshes());
+        if (viewerHits.length > 0) {
+            handleViewerItemClick(viewerHits[0].object);
+            return;
+        }
+        // Clicked background — close viewer + floorboard
+        hideFloorboardActions();
+        closeFloorboardViewer();
+        return;
+    }
 
     // 1. Check interactable objects first (photo frames, special items)
     const interactableHits = raycaster.intersectObjects(interactableGroup.children, true);
@@ -338,9 +359,8 @@ function handleTap(clientX, clientY) {
         }
     }
 
-    // 4. Click on world geometry — check for stairs first, then walk toward point
+    // 4. Click on world geometry — check for stairs only (no walk-toward-point)
     if (gameState.currentRoom) {
-        // Raycast against visible mesh objects (skip lights, cameras, groups, particles)
         const meshTargets = [];
         scene.traverse((obj) => {
             if (obj.isMesh && obj.visible) {
@@ -350,7 +370,6 @@ function handleTap(clientX, clientY) {
         const worldHits = raycaster.intersectObjects(meshTargets, false);
         if (worldHits.length > 0) {
             const hitPoint = worldHits[0].point;
-            console.log(`Tap hit: (${hitPoint.x.toFixed(1)}, ${hitPoint.y.toFixed(1)}, ${hitPoint.z.toFixed(1)}) obj=${worldHits[0].object.name || 'unnamed'} player=(${camera.position.x.toFixed(1)}, ${camera.position.y.toFixed(1)}, ${camera.position.z.toFixed(1)})`);
 
             // Check if the hit point is on a staircase — trigger floor transition
             const stairTarget = getStairTransition(hitPoint);
@@ -359,10 +378,6 @@ function handleTap(clientX, clientY) {
                 transitionToNode(stairTarget);
                 return;
             }
-
-            // Otherwise walk toward the tapped point
-            console.log('Walking toward point');
-            walkTowardPoint(hitPoint);
         }
     }
 }
@@ -563,7 +578,10 @@ function handleInteractableClick(object) {
 
     const type = target.userData.type;
 
-    if (type === 'photo' || type === 'note') {
+    if (type === 'note' && target.userData.noteId) {
+        // User-placed note — show reader in-place without moving camera
+        showNoteReader(target.userData.noteId);
+    } else if (type === 'photo' || type === 'note') {
         inspectObject(target);
     } else if (type === 'key') {
         pickUpKey(target);
@@ -820,6 +838,10 @@ function updateCursor(event) {
 // ── Keyboard Handler ──
 
 function onKeyDown(event) {
+    // When a note editor/reader is open, don't capture keys (let typing work)
+    // Exception: Escape should still close things
+    if (isNoteModalOpen() && event.key !== 'Escape') return;
+
     keysDown.add(event.key);
 
     // Prevent arrow keys from scrolling
@@ -827,9 +849,16 @@ function onKeyDown(event) {
         event.preventDefault();
     }
 
-    // Escape returns from object inspection
-    if (event.key === 'Escape' && inspectState) {
-        returnFromInspect();
+    // Escape closes floorboard viewer first, then inspect state
+    if (event.key === 'Escape') {
+        if (isFloorboardViewerOpen()) {
+            hideFloorboardActions();
+            closeFloorboardViewer();
+            return;
+        }
+        if (inspectState) {
+            returnFromInspect();
+        }
     }
 }
 

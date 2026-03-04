@@ -285,7 +285,7 @@ export const cameraNodes = {
         lookAt: { x: 0, y: 9.5, z: 5 },
         room: 'attic',
         description: 'The attic. Trunks, old clothes, stacked boxes. The sloped ceiling presses close.',
-        connections: ['attic-stairs', 'attic-front', 'attic-back', 'attic-nook-entry'],
+        connections: ['attic-stairs', 'attic-front', 'attic-back', 'attic-nook-entry', 'roof-ladder'],
     },
     'attic-front': {
         position: { x: -2, y: 9.7, z: 8 },
@@ -310,6 +310,69 @@ export const cameraNodes = {
         description: 'Behind the boxes — a hidden corner. Someone made this their secret place. A small table, a candle stub.',
         connections: ['attic-entry'],
         hidden: true,
+    },
+
+    // ── Roof (floorY=12.0, eye=13.6) ──
+    // Accessed via ladder at x:3.7-4.3 in the attic
+    'roof-ladder': {
+        position: { x: 4, y: 10.5, z: -0.3 },
+        lookAt: { x: 4, y: 12, z: 0 },
+        room: 'attic',
+        description: 'A ladder leads up through a hatch in the ceiling. Cold air pours down from above.',
+        connections: ['attic-entry', 'roof-entry'],
+    },
+    'roof-entry': {
+        position: { x: 4, y: 13.6, z: 0 },
+        lookAt: { x: 0, y: 13, z: 5 },
+        room: 'roof',
+        description: 'The roof. Wind whips past. The estate spreads below — the grounds, the guest house, the dark tree line.',
+        connections: ['roof-ladder', 'roof-front', 'roof-back'],
+    },
+    'roof-front': {
+        position: { x: 0, y: 13.6, z: 8 },
+        lookAt: { x: 0, y: 12, z: 20 },
+        room: 'roof',
+        description: 'The front of the roof. The driveway stretches below. The gate is far away.',
+        connections: ['roof-entry'],
+    },
+    'roof-back': {
+        position: { x: 0, y: 13.6, z: -8 },
+        lookAt: { x: -20, y: 12, z: -10 },
+        room: 'roof',
+        description: 'The back of the roof. Beyond the gardens, a guest house squats in the shadows.',
+        connections: ['roof-entry'],
+    },
+
+    // ── Guest House Ground (x:-60..-44, z:-20..-6, floorY=0, eye=1.6) ──
+    'guest-house-entry': {
+        position: { x: -52, y: 1.6, z: -10 },
+        lookAt: { x: -52, y: 1.6, z: -14 },
+        room: 'guest-house-ground',
+        description: 'The guest house. Smaller than the mansion but no less unsettling. Modest furnishings line the walls.',
+        connections: ['guest-house-deep', 'guest-house-upper-entry'],
+    },
+    'guest-house-deep': {
+        position: { x: -52, y: 1.6, z: -16 },
+        lookAt: { x: -55, y: 1.6, z: -18 },
+        room: 'guest-house-ground',
+        description: 'The back of the guest house. A fireplace, a small kitchen. Signs of a solitary life.',
+        connections: ['guest-house-entry'],
+    },
+
+    // ── Guest House Upper (x:-60..-44, z:-20..-6, floorY=4.1, eye=5.7) ──
+    'guest-house-upper-entry': {
+        position: { x: -52, y: 5.7, z: -12 },
+        lookAt: { x: -52, y: 5.5, z: -16 },
+        room: 'guest-house-upper',
+        description: 'The upper floor of the guest house. A bed, a wardrobe, a writing desk by the window.',
+        connections: ['guest-house-entry', 'guest-house-upper-back'],
+    },
+    'guest-house-upper-back': {
+        position: { x: -52, y: 5.7, z: -17 },
+        lookAt: { x: -55, y: 5.5, z: -18 },
+        room: 'guest-house-upper',
+        description: 'The far end. A narrow window looks out onto nothing but trees.',
+        connections: ['guest-house-upper-entry'],
     },
 };
 

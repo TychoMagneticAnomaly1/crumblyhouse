@@ -5,11 +5,12 @@
 
 import * as THREE from 'three';
 import { camera } from './scene.js';
-import { gameState } from './main.js';
+import { gameState, pushPositionHistory } from './main.js';
 import { rooms } from './data/rooms.js';
 import { doorwayOpenings } from './house.js';
 import { showRoomName, refreshRoomMenu, showRoomMenu } from './ui.js';
 import { transitionToNode, isInspecting } from './navigation.js';
+import { isNoteModalOpen } from './notes.js';
 
 // ── Constants ──
 
@@ -21,14 +22,15 @@ const EYE_HEIGHT = 1.6;      // camera height above floor
 const DOORWAY_TOLERANCE = 0.5; // tolerance for wall position matching
 
 // ── Floor Y values for landing ──
-const FLOOR_LEVELS = [0, 4.1, 8.1]; // ground, second floor, attic
+const FLOOR_LEVELS = [0, 4.1, 8.1, 12.0]; // ground, second floor, attic, roof
 
 // ── House bounds — for fly mode height limits ──
-// Interior footprint: x:-14 to x:+15, z:-14 to z:+13
-// Attic ceiling at y≈13. Outside ceiling at y≈25 (reasonable orbit view).
+// Main mansion footprint: x:-14 to x:+15, z:-14 to z:+13
+// Guest house footprint: x:-60 to x:-44, z:-20 to z:-6
 const HOUSE_BOUNDS = { xMin: -14, xMax: 15, zMin: -14, zMax: 13 };
-const INTERIOR_CEILING_Y = 13;    // attic ceiling — roof of the house
-const EXTERIOR_CEILING_Y = 25;    // max height outside — don't see world edges
+const GUEST_HOUSE_BOUNDS = { xMin: -61, xMax: -44, zMin: -20, zMax: -6 };
+const INTERIOR_CEILING_Y = 26;    // doubled — fly high above the house
+const EXTERIOR_CEILING_Y = 50;    // doubled — fly high outside
 const EXTERIOR_FLOOR_Y = 0;       // always land on ground floor if outside
 
 // ── Key tracking ──
@@ -45,6 +47,12 @@ let landingTween = null;
 
 export function isFlyMode() { return flyMode; }
 
+// ── Wall collision toggle ──
+
+let wallCollision = false;
+export function isWallCollisionEnabled() { return wallCollision; }
+export function toggleWallCollision() { wallCollision = !wallCollision; return wallCollision; }
+
 // ── Reusable vectors ──
 
 const _forward = new THREE.Vector3();
@@ -54,22 +62,35 @@ const _newPos = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
 
 // ── Staircase definitions ──
-// Single staircase at x≈14, z≈-2.5 connecting all floors.
-// Ground (y=0) → Second floor (y=4.1) → Attic (y=8.1).
-// No basement in the GLTF model.
+// Switchback staircase at x≈14 connecting all three main floors.
+// Bounds matched to actual GLTF stair mesh bounding boxes.
+// Ladder in attic at x≈4 connects attic to roof.
+// Guest house has an assumed internal staircase.
 
 const staircases = [
     {
         name: 'ground-to-upper',
-        xMin: 12, xMax: 16,           // staircase at x≈14, generous bounds
-        zBottom: 0, zTop: -5,          // descends in -z from landing
+        xMin: 11.5, xMax: 16.5,       // stairs_003001 mesh: x 11.6-16.3
+        zBottom: 0, zTop: -5,          // walk from z≈0 (ground) to z≈-5 (upper)
         yBottom: 0, yTop: 4.1,
     },
     {
         name: 'upper-to-attic',
-        xMin: 10, xMax: 16,           // attic stairs also near x≈14
-        zBottom: -5, zTop: -2,         // continues upward
+        xMin: 12.5, xMax: 15.5,       // stairs_003002 mesh: x 12.8-15.1
+        zBottom: -5.5, zTop: 0.5,      // switchback: z≈-5 (upper) back to z≈0 (attic)
         yBottom: 4.1, yTop: 8.1,
+    },
+    {
+        name: 'attic-ladder',
+        xMin: 3.5, xMax: 4.5,         // ladder_001001 mesh: x 3.7-4.3
+        zBottom: -0.7, zTop: 0,        // very short z range — nearly vertical
+        yBottom: 8.1, yTop: 12.0,     // attic floor to roof
+    },
+    {
+        name: 'guest-house-stairs',
+        xMin: -55, xMax: -51,         // assumed central staircase in guest house
+        zBottom: -16, zTop: -13,       // short run
+        yBottom: 0, yTop: 4.1,        // ground to second floor
     },
 ];
 
@@ -130,46 +151,47 @@ function checkStairTriggers() {
 
 export function initMovement() {
     window.addEventListener('keydown', (e) => {
+        // Don't capture movement keys while typing in a note
+        if (isNoteModalOpen()) return;
+
         const key = e.key.toLowerCase();
         if (key === 'w' || key === 'a' || key === 's' || key === 'd') {
             moveKeys.add(key);
             e.preventDefault();
         }
 
-        // Spacebar — enter fly mode (rise)
+        // Space — rise (enters fly mode if not already flying)
         if (e.code === 'Space' || key === ' ') {
             if (!gameState.inputEnabled || gameState.isTransitioning || isInspecting()) return;
-            if (!spaceHeld) {
-                spaceHeld = true;
-                enterFlyMode();
-            }
+            spaceHeld = true;
+            if (!flyMode) enterFlyMode();
             e.preventDefault();
         }
 
-        // Shift — descend while flying
+        // Shift — descend (enters fly mode if not already flying)
         if (key === 'shift' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+            if (!gameState.inputEnabled || gameState.isTransitioning || isInspecting()) return;
             shiftHeld = true;
+            if (!flyMode) enterFlyMode();
         }
     });
     window.addEventListener('keyup', (e) => {
         const key = e.key.toLowerCase();
         moveKeys.delete(key);
 
-        // Spacebar released — land
+        // Releasing Space or Shift lands you
         if (e.code === 'Space' || key === ' ') {
-            if (spaceHeld) {
-                spaceHeld = false;
-                exitFlyMode();
-            }
+            spaceHeld = false;
+            if (flyMode && !shiftHeld) exitFlyMode();
         }
 
-        // Shift released
         if (key === 'shift' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
             shiftHeld = false;
+            if (flyMode && !spaceHeld) exitFlyMode();
         }
     });
 
-    console.log('Movement initialized — WASD walking + Spacebar fly mode');
+    console.log('Movement initialized — Space rise, Shift descend, release to land');
 }
 
 // ── Fly Mode Control ──
@@ -203,10 +225,12 @@ export function cancelFlyMode() {
     }
 }
 
-// Check if an XZ position is inside the house footprint
+// Check if an XZ position is inside any building footprint
 function isInsideHouse(x, z) {
-    return x >= HOUSE_BOUNDS.xMin && x <= HOUSE_BOUNDS.xMax &&
-           z >= HOUSE_BOUNDS.zMin && z <= HOUSE_BOUNDS.zMax;
+    return (x >= HOUSE_BOUNDS.xMin && x <= HOUSE_BOUNDS.xMax &&
+            z >= HOUSE_BOUNDS.zMin && z <= HOUSE_BOUNDS.zMax) ||
+           (x >= GUEST_HOUSE_BOUNDS.xMin && x <= GUEST_HOUSE_BOUNDS.xMax &&
+            z >= GUEST_HOUSE_BOUNDS.zMin && z <= GUEST_HOUSE_BOUNDS.zMax);
 }
 
 function landOnNearestFloor() {
@@ -250,12 +274,15 @@ function landOnNearestFloor() {
         return;
     }
 
-    const duration = Math.min(Math.max(dist * 0.12, 0.4), 1.2); // 0.4–1.2s based on distance
+    // Gravity-based fall — duration derived from free-fall physics: t = sqrt(2h/g)
+    // Scaled so small drops are quick, big drops feel weighty
+    const fallTime = Math.sqrt(dist * 0.4); // ~0.63s for 1 unit, ~1.26s for 4 units, ~1.8s for 8 units
+    const duration = Math.min(Math.max(fallTime, 0.3), 2.0);
 
     landingTween = gsap.to(camera.position, {
         y: targetY,
         duration,
-        ease: 'power2.out',
+        ease: 'power2.in', // accelerates like gravity — slow start, fast landing
         onComplete: () => {
             landingTween = null;
             updateCurrentRoom();
@@ -279,6 +306,12 @@ export function updateMovement(delta) {
     // ── Fly Mode ──
     if (flyMode) {
         updateFlyMovement(delta);
+        return;
+    }
+
+    // ── Falling — WASD steers horizontally while gravity tween controls Y ──
+    if (landingTween) {
+        updateFallingMovement(delta);
         return;
     }
 
@@ -308,9 +341,13 @@ export function updateMovement(delta) {
     _newPos.x += _moveDir.x * speed;
     _newPos.z += _moveDir.z * speed;
 
-    // No collision — walk through everything like a ghost
-    // Just follow the floor height for the current position
+    // Follow floor height for the current position (staircase Y-interpolation)
     _newPos.y = getFloorY(_newPos.x, _newPos.z, camera.position.y - EYE_HEIGHT) + EYE_HEIGHT;
+
+    // Wall collision — slide along room walls when enabled (C key toggle)
+    if (wallCollision) {
+        applyCollision(_newPos, camera.position);
+    }
 
     // Update camera
     camera.position.copy(_newPos);
@@ -318,8 +355,40 @@ export function updateMovement(delta) {
     // Update room detection
     updateCurrentRoom();
 
-    // Check if player walked into a stair trigger zone
-    checkStairTriggers();
+    // Stair trigger zones disabled — WASD walking + Y-interpolation
+    // handles smooth floor transitions. Triggers caused jarring teleports.
+    // Click-to-navigate stair transitions in navigation.js still work.
+}
+
+// ── Falling Movement — horizontal WASD while gravity tween handles Y ──
+// Player released Space/Shift but hasn't landed yet. They can steer in the air
+// to adjust where they land. Pressing Space re-enters fly mode (handled by enterFlyMode).
+
+function updateFallingMovement(delta) {
+    camera.getWorldDirection(_forward);
+    _forward.y = 0;
+    _forward.normalize();
+
+    _right.crossVectors(_forward, _up).normalize();
+
+    _moveDir.set(0, 0, 0);
+
+    if (moveKeys.has('w')) _moveDir.add(_forward);
+    if (moveKeys.has('s')) _moveDir.sub(_forward);
+    if (moveKeys.has('a')) _moveDir.sub(_right);
+    if (moveKeys.has('d')) _moveDir.add(_right);
+
+    if (_moveDir.lengthSq() > 0.001) {
+        _isMoving = true;
+        _moveDir.normalize();
+        const speed = WALK_SPEED * delta;
+        camera.position.x += _moveDir.x * speed;
+        camera.position.z += _moveDir.z * speed;
+    } else {
+        _isMoving = false;
+    }
+
+    // Y is controlled by the landing tween — don't touch it
 }
 
 // ── Fly Movement — no collision, free vertical ──
@@ -522,6 +591,9 @@ function updateCurrentRoom() {
     const result = findContainingRoom(camera.position.x, camera.position.z, floorY);
 
     if (result && result.roomId !== gameState.currentRoom) {
+        // Save position before entering new room (for J key jump-back)
+        pushPositionHistory();
+
         gameState.currentRoom = result.roomId;
         const room = rooms[result.roomId];
         if (room) {

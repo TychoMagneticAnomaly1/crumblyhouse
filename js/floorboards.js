@@ -5,9 +5,11 @@
 import * as THREE from 'three';
 import { camera, furnitureGroup, interactableGroup } from './scene.js';
 import { rooms } from './data/rooms.js';
-import { promptPhotoUpload, frameHasPhoto } from './frames.js';
-import { showNoteEditor } from './notes.js';
 import { registerFloorboardMarkers } from './map.js';
+import {
+    openFloorboardViewer, closeFloorboardViewer, showFloorboardActions,
+    hideFloorboardActions, initFloorboardActions, syncFloorboardContent,
+} from './floorboard-viewer.js';
 
 const gsap = window.gsap;
 
@@ -45,7 +47,7 @@ export function generateFloorboards() {
     // Skip special rooms — mansion-ground is the GLTF catch-all,
     // but we still place boards in the named rooms since their bounds
     // overlay the 3D model's actual room geometry.
-    const skipRooms = ['mansion-ground'];
+    const skipRooms = ['mansion-ground', 'stairwell', 'roof', 'guest-house-ground', 'guest-house-upper'];
 
     for (const [roomId, room] of Object.entries(rooms)) {
         if (skipRooms.includes(roomId)) continue;
@@ -153,7 +155,7 @@ export function toggleFloorboard(boardId) {
     }
 }
 
-function openFloorboard(boardId) {
+async function openFloorboard(boardId) {
     const entry = floorboards.get(boardId);
     if (!entry || entry.isOpen) return;
 
@@ -167,15 +169,25 @@ function openFloorboard(boardId) {
         ease: 'power2.inOut',
     });
 
-    // Show interaction options after sliding
-    setTimeout(() => showFloorboardOptions(boardId), 700);
+    // Show action bar + fetch content after slide
+    setTimeout(async () => {
+        showFloorboardActions(boardId);
+
+        // Get floorboard world position for fly-up origin
+        const floorPos = new THREE.Vector3();
+        entry.group.getWorldPosition(floorPos);
+
+        await openFloorboardViewer(boardId, floorPos);
+    }, 700);
 }
 
-function closeFloorboard(boardId) {
+export function closeFloorboard(boardId) {
     const entry = floorboards.get(boardId);
     if (!entry || !entry.isOpen) return;
 
     entry.isOpen = false;
+    hideFloorboardActions();
+    closeFloorboardViewer();
 
     // Slide board back
     gsap.to(entry.board.position, {
@@ -188,75 +200,24 @@ function closeFloorboard(boardId) {
     });
 }
 
-// ── Show options for open floorboard ──
+// ── Init action bar buttons + sync content from API ──
 
-function showFloorboardOptions(boardId) {
-    const existing = document.getElementById('floorboard-options-modal');
-    if (existing) existing.remove();
+export function initFloorboardUI() {
+    initFloorboardActions(closeFloorboard);
+}
 
-    const modal = document.createElement('div');
-    modal.id = 'floorboard-options-modal';
-    modal.style.cssText = `
-        position: fixed; bottom: 0; left: 0; width: 100%; height: 100%;
-        z-index: 250; background: rgba(10,10,15,0.5);
-        display: flex; align-items: flex-end; justify-content: center;
-    `;
+export async function initFloorboardContentSync() {
+    await syncFloorboardContent(floorboards, boardContentMat);
+}
 
-    const panel = document.createElement('div');
-    panel.style.cssText = `
-        width: 90%; max-width: 400px; padding: 20px; margin-bottom: 40px;
-        background: rgba(10,10,15,0.95); border: 1px solid rgba(246,241,231,0.15);
-        border-radius: 4px; display: flex; flex-direction: column; gap: 10px;
-    `;
+// ── Mark a board as having content (called after upload/note creation) ──
 
-    const btnStyle = `
-        padding: 10px 20px; border: 1px solid rgba(246,241,231,0.2);
-        background: transparent; color: rgba(246,241,231,0.7);
-        font-family: 'Cormorant Garamond', serif; font-size: 0.95rem;
-        cursor: pointer; border-radius: 2px; letter-spacing: 0.08em;
-    `;
-
-    panel.innerHTML = `
-        <button style="${btnStyle}" id="fb-opt-photo">Hide a Photograph</button>
-        <button style="${btnStyle}" id="fb-opt-note">Hide a Note</button>
-        <button style="${btnStyle}" id="fb-opt-close">Close</button>
-    `;
-
-    modal.appendChild(panel);
-    document.body.appendChild(modal);
-
-    gsap.fromTo(panel, { y: 40, opacity: 0 }, { y: 0, opacity: 1, duration: 0.3, ease: 'power2.out' });
-
-    const close = () => {
-        gsap.to(panel, {
-            y: 40, opacity: 0, duration: 0.2, ease: 'power2.in',
-            onComplete: () => modal.remove(),
-        });
-        closeFloorboard(boardId);
-    };
-
-    document.getElementById('fb-opt-photo').addEventListener('click', () => {
-        close();
-        const entry = floorboards.get(boardId);
-        if (entry) {
-            entry.hasContent = true;
-            entry.board.material = boardContentMat.clone();
-        }
-        promptPhotoUpload(`floorboard-${boardId}`);
-    });
-
-    document.getElementById('fb-opt-note').addEventListener('click', () => {
-        close();
-        const entry = floorboards.get(boardId);
-        if (entry) {
-            entry.hasContent = true;
-            entry.board.material = boardContentMat.clone();
-        }
-        showNoteEditor();
-    });
-
-    document.getElementById('fb-opt-close').addEventListener('click', close);
-    modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
+export function markBoardContent(boardId) {
+    const entry = floorboards.get(boardId);
+    if (entry) {
+        entry.hasContent = true;
+        entry.board.material = boardContentMat.clone();
+    }
 }
 
 // ── Proximity highlight — called per frame ──

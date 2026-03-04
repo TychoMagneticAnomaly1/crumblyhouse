@@ -1,9 +1,90 @@
 // ── Crumbly House — Cloudflare Worker ──
-// Serves static site + API routes for photos (R2) and notes (KV)
+// Serves static site + API routes for photos (R2), notes (KV), and multiplayer presence (DO)
+
+// ── Durable Object: CrumblyRoom ──
+// Ephemeral WebSocket hub for multiplayer ghost presence.
+// Uses Hibernation API with state.acceptWebSocket for WebSocket lifecycle management.
+
+export class CrumblyRoom {
+    constructor(state, env) {
+        this.state = state;
+        this.env = env;
+        this.positions = new Map(); // id -> { x, y, z, yaw }
+    }
+
+    async fetch(request) {
+        if (request.headers.get('Upgrade') !== 'websocket') {
+            return new Response('Expected WebSocket', { status: 400 });
+        }
+
+        const pair = new WebSocketPair();
+        const [client, server] = Object.values(pair);
+        const id = crypto.randomUUID();
+
+        this.state.acceptWebSocket(server, [id]);
+
+        // Send the new client their ID + all existing players
+        const players = [];
+        for (const [pid, pos] of this.positions.entries()) {
+            players.push({ id: pid, ...pos });
+        }
+        server.send(JSON.stringify({ type: 'init', id, players }));
+
+        // Notify others
+        this.broadcast(JSON.stringify({ type: 'join', id }), id);
+
+        return new Response(null, { status: 101, webSocket: client });
+    }
+
+    async webSocketMessage(ws, message) {
+        const [id] = this.state.getTags(ws);
+        try {
+            const data = JSON.parse(message);
+            if (data.type === 'position') {
+                const pos = { x: data.x, y: data.y, z: data.z, yaw: data.yaw };
+                this.positions.set(id, pos);
+                this.broadcast(JSON.stringify({ type: 'position', id, ...pos }), id);
+            }
+
+            // Content events — relay to all other clients (notes + photos)
+            const contentTypes = ['note_create', 'note_update', 'note_delete', 'note_reposition', 'photo_upload', 'photo_delete'];
+            if (contentTypes.includes(data.type)) {
+                this.broadcast(JSON.stringify({ ...data, senderId: id }), id);
+            }
+        } catch (e) { /* ignore malformed */ }
+    }
+
+    async webSocketClose(ws) { this.removeSession(ws); }
+    async webSocketError(ws) { this.removeSession(ws); }
+
+    removeSession(ws) {
+        try {
+            const [id] = this.state.getTags(ws);
+            this.positions.delete(id);
+            this.broadcast(JSON.stringify({ type: 'leave', id }));
+        } catch (e) { /* already cleaned up */ }
+    }
+
+    broadcast(message, excludeId = null) {
+        for (const ws of this.state.getWebSockets()) {
+            try {
+                const [id] = this.state.getTags(ws);
+                if (id !== excludeId) ws.send(message);
+            } catch (e) { /* dead socket */ }
+        }
+    }
+}
 
 export default {
     async fetch(request, env) {
         const url = new URL(request.url);
+
+        // WebSocket upgrade for multiplayer presence
+        if (url.pathname === '/api/ws') {
+            const roomId = env.CRUMBLY_ROOM.idFromName('main');
+            const room = env.CRUMBLY_ROOM.get(roomId);
+            return room.fetch(request);
+        }
 
         if (url.pathname.startsWith('/api/')) {
             return handleAPI(url, request, env);
@@ -61,6 +142,15 @@ async function handleAPI(url, request, env) {
         }
         if (noteMatch && request.method === 'DELETE') {
             return handleNoteDelete(noteMatch[1], env, headers);
+        }
+
+        // ── Settings routes ──
+
+        if (path === '/api/settings' && request.method === 'GET') {
+            return handleSettingsGet(env, headers);
+        }
+        if (path === '/api/settings' && request.method === 'PUT') {
+            return handleSettingsSave(request, env, headers);
         }
 
         return json({ error: 'Not found' }, 404, headers);
@@ -180,6 +270,7 @@ async function handleNoteCreate(request, env, headers) {
         id,
         text,
         position,
+        rotation: body.rotation || null,
         roomId,
         locationType: body.locationType || 'furniture',
         locationId: body.locationId || null,
@@ -215,6 +306,8 @@ async function handleNoteUpdate(id, request, env, headers) {
         }
         existing.text = body.text;
     }
+    if (body.position !== undefined) existing.position = body.position;
+    if (body.rotation !== undefined) existing.rotation = body.rotation;
     existing.updatedAt = Date.now();
 
     await env.CRUMBLY_KV.put(`note:${id}`, JSON.stringify(existing));
@@ -229,4 +322,21 @@ async function handleNoteDelete(id, env, headers) {
     await env.CRUMBLY_KV.delete(`note:${id}`);
 
     return json({ deleted: id }, 200, headers);
+}
+
+// ── Settings handlers ──
+
+async function handleSettingsGet(env, headers) {
+    const data = await env.CRUMBLY_KV.get('world-settings', 'json');
+    return json(data || null, 200, headers);
+}
+
+async function handleSettingsSave(request, env, headers) {
+    const body = await request.json();
+    if (!body || typeof body !== 'object') {
+        return json({ error: 'Invalid settings data' }, 400, headers);
+    }
+
+    await env.CRUMBLY_KV.put('world-settings', JSON.stringify(body));
+    return json({ saved: true }, 200, headers);
 }
