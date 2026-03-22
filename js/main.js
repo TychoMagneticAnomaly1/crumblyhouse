@@ -22,6 +22,7 @@ import { initMap } from './map.js';
 // import { toggleGallery, isGalleryOpen } from './gallery.js';
 import { showRoomName, showDescription, refreshRoomMenu, showRoomMenu } from './ui.js';
 import { isUnlocked, checkStoredAuth, showPasswordPrompt } from './auth.js';
+import { initWhale, updateWhale } from './whale.js';
 
 // ── Game State ──
 
@@ -80,6 +81,7 @@ async function buildWorld() {
 
     initExteriorParticles();
     initGhost();
+    initWhale();
 
     // Interactive features — only if authenticated
     if (isUnlocked()) {
@@ -283,6 +285,7 @@ function animate(time) {
 
     // Update ghost animation
     updateGhost(delta);
+    updateWhale(delta);
     updateMultiplayer(delta);
 
     // Camera ghost-tracking disabled — player controls their own view
