@@ -6,12 +6,17 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { scene, sunLight } from './scene.js';
+import { scene, sunLight, interactableGroup } from './scene.js';
 
 // Shared uniform for real-time texture saturation control from the control panel
 export const materialUniforms = {
-    textureSaturation: { value: 0.45 },
+    textureSaturation: { value: 0.34 },
 };
+
+// ── GLTF interactive mesh registries ──
+// Populated during model load — keyed by mesh name (e.g., 'picture_001.001')
+export const gltfFrames = new Map();   // picture canvases (for photo upload)
+export const gltfScreens = new Map();  // TV screens (for video upload)
 
 const loader = new GLTFLoader();
 
@@ -201,6 +206,62 @@ export function loadMansionModel(url, onProgress) {
                         }
                     }
                 });
+
+                // ── Register interactive GLTF meshes ──
+                // Picture canvases → clear artwork, make clickable for photo upload
+                // TV screens → make clickable for video upload
+                // Pictures are meshes (e.g., 'picture_001001') — 3D frames with beveled edges
+                // Keep original material (frame border texture), add overlay plane for user photos
+                // frame_* meshes are unrelated (window/door frames on Floor 3)
+                // TVs are groups with 2 children: Color (body) + Emissive (screen)
+                const tvNames = ['tv_001001', 'tv_002001', 'tv_002002'];
+
+                model.traverse(child => {
+                    // Picture frames — keep original material, add clickable overlay for photo upload
+                    if (child.isMesh && child.name && child.name.startsWith('picture_')) {
+                        child.userData.type = 'frame';
+                        child.userData.frameId = child.name;
+
+                        // Create a flat overlay plane inside the frame for user photos
+                        // Sized slightly smaller than the full mesh to sit inside the border
+                        child.geometry.computeBoundingBox();
+                        const bb = child.geometry.boundingBox;
+                        const w = (bb.max.x - bb.min.x) * 0.75; // inset from frame edges
+                        const h = (bb.max.y - bb.min.y) * 0.75;
+                        const overlay = new THREE.Mesh(
+                            new THREE.PlaneGeometry(w, h),
+                            new THREE.MeshBasicMaterial({
+                                color: 0x0c0c12,
+                                side: THREE.DoubleSide,
+                                transparent: true,
+                                opacity: 0,  // invisible until photo uploaded
+                            })
+                        );
+                        // Position at front face of the frame, slightly proud
+                        overlay.position.z = bb.max.z + 0.002;
+                        overlay.userData.type = 'frame';
+                        overlay.userData.frameId = child.name;
+                        overlay.userData.isOverlay = true;
+                        child.add(overlay);
+
+                        gltfFrames.set(child.name, { mesh: child, overlay });
+                    }
+
+                    // TV groups — find the Emissive child mesh (the screen surface)
+                    if (child.name && tvNames.includes(child.name) && !child.isMesh) {
+                        // This is the TV group — find its emissive screen mesh
+                        for (const sub of child.children) {
+                            if (sub.isMesh && sub.material?.name === 'Emissive') {
+                                sub.userData.type = 'screen';
+                                sub.userData.screenId = child.name;
+                                gltfScreens.set(child.name, sub);
+                            }
+                        }
+                    }
+                });
+
+                if (gltfFrames.size > 0) console.log(`Frames: ${gltfFrames.size} picture canvases registered`);
+                if (gltfScreens.size > 0) console.log(`Screens: ${gltfScreens.size} TV screens registered`);
 
                 // ── Log summary ──
                 const box = new THREE.Box3().setFromObject(model);

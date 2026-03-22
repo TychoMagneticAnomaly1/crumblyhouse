@@ -548,12 +548,12 @@ html, body {
     color: #7abfff;
 }
 
-/* ── New Note Button ── */
+/* ── New Note / Photo Buttons ── */
 
-#new-note-btn {
+#new-note-btn,
+#new-photo-btn {
     position: absolute;
     bottom: 30px;
-    right: 30px;
     padding: 8px 18px;
     border: 1px solid rgba(246, 241, 231, 0.2);
     border-radius: 3px;
@@ -569,12 +569,17 @@ html, body {
     transition: opacity 0.4s ease, color 0.2s, border-color 0.2s;
 }
 
-#new-note-btn.visible {
+#new-note-btn { right: 30px; }
+#new-photo-btn { right: 130px; }
+
+#new-note-btn.visible,
+#new-photo-btn.visible {
     opacity: 1;
     pointer-events: auto;
 }
 
-#new-note-btn:hover {
+#new-note-btn:hover,
+#new-photo-btn:hover {
     border-color: rgba(246, 241, 231, 0.4);
     color: #F6F1E7;
 }
@@ -728,12 +733,14 @@ body.cursor-zoom-in {
         padding: 4px 10px;
     }
 
-    #new-note-btn {
+    #new-note-btn,
+    #new-photo-btn {
         bottom: 20px;
-        right: 16px;
         padding: 6px 14px;
         font-size: 0.75rem;
     }
+    #new-note-btn { right: 16px; }
+    #new-photo-btn { right: 110px; }
 
     #loading h1,
     #title-overlay h1 {
@@ -805,10 +812,12 @@ body.cursor-zoom-in {
         bottom: calc(80px + env(safe-area-inset-bottom));
     }
 
-    #new-note-btn {
+    #new-note-btn,
+    #new-photo-btn {
         bottom: calc(30px + env(safe-area-inset-bottom));
-        right: calc(30px + env(safe-area-inset-right));
     }
+    #new-note-btn { right: calc(30px + env(safe-area-inset-right)); }
+    #new-photo-btn { right: calc(130px + env(safe-area-inset-right)); }
 
     @media (max-width: 768px) {
         #reverse-fly-btn {

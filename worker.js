@@ -47,7 +47,7 @@ export class CrumblyRoom {
             }
 
             // Content events — relay to all other clients (notes + photos)
-            const contentTypes = ['note_create', 'note_update', 'note_delete', 'note_reposition', 'photo_upload', 'photo_delete'];
+            const contentTypes = ['note_create', 'note_update', 'note_delete', 'note_reposition', 'photo_upload', 'photo_delete', 'video_upload', 'video_delete'];
             if (contentTypes.includes(data.type)) {
                 this.broadcast(JSON.stringify({ ...data, senderId: id }), id);
             }
@@ -117,10 +117,15 @@ async function handleAPI(url, request, env) {
         if (path === '/api/photos' && request.method === 'GET') {
             return handlePhotoList(env, headers);
         }
-        // GET /api/photos/:id/image — serve image from R2
+        // GET /api/photos/:id/image — serve thumbnail from R2 (for 3D display)
         const imageMatch = path.match(/^\/api\/photos\/([\w-]+)\/image$/);
         if (imageMatch && request.method === 'GET') {
-            return handlePhotoServe(imageMatch[1], env, headers);
+            return handlePhotoServe(imageMatch[1], env, headers, 'thumb');
+        }
+        // GET /api/photos/:id/original — serve full-res original from R2
+        const originalMatch = path.match(/^\/api\/photos\/([\w-]+)\/original$/);
+        if (originalMatch && request.method === 'GET') {
+            return handlePhotoServe(originalMatch[1], env, headers, 'original');
         }
         // DELETE /api/photos/:id
         const photoDeleteMatch = path.match(/^\/api\/photos\/([\w-]+)$/);
@@ -142,6 +147,37 @@ async function handleAPI(url, request, env) {
         }
         if (noteMatch && request.method === 'DELETE') {
             return handleNoteDelete(noteMatch[1], env, headers);
+        }
+
+        // ── Floorboard overrides ──
+
+        if (path === '/api/floorboards' && request.method === 'GET') {
+            const data = await env.CRUMBLY_KV.get('floorboard-overrides', 'json');
+            return json(data || { deleted: [], custom: [] }, 200, headers);
+        }
+        if (path === '/api/floorboards' && request.method === 'PUT') {
+            const body = await request.json();
+            await env.CRUMBLY_KV.put('floorboard-overrides', JSON.stringify(body));
+            return json(body, 200, headers);
+        }
+
+        // ── Video routes ──
+
+        if (path === '/api/videos' && request.method === 'POST') {
+            return handleVideoUpload(request, env, headers);
+        }
+        if (path === '/api/videos' && request.method === 'GET') {
+            return handleVideoList(env, headers);
+        }
+        // GET /api/videos/:id/stream — serve video with Range request support
+        const videoStreamMatch = path.match(/^\/api\/videos\/([\w-]+)\/stream$/);
+        if (videoStreamMatch && request.method === 'GET') {
+            return handleVideoStream(videoStreamMatch[1], request, env, headers);
+        }
+        // DELETE /api/videos/:id
+        const videoDeleteMatch = path.match(/^\/api\/videos\/([\w-]+)$/);
+        if (videoDeleteMatch && request.method === 'DELETE') {
+            return handleVideoDelete(videoDeleteMatch[1], env, headers);
         }
 
         // ── Settings routes ──
@@ -173,6 +209,7 @@ function json(data, status = 200, extra = {}) {
 async function handlePhotoUpload(request, env, headers) {
     const formData = await request.formData();
     const file = formData.get('file');
+    const thumbnail = formData.get('thumbnail');
     const locationId = formData.get('locationId');
     const locationType = formData.get('locationType'); // 'frame' or 'floorboard'
 
@@ -180,33 +217,45 @@ async function handlePhotoUpload(request, env, headers) {
         return json({ error: 'Missing required fields: file, locationId, locationType' }, 400, headers);
     }
 
-    if (file.size > 5 * 1024 * 1024) {
-        return json({ error: 'File too large (5 MB max)' }, 413, headers);
+    if (file.size > 15 * 1024 * 1024) {
+        return json({ error: 'File too large (15 MB max)' }, 413, headers);
     }
 
     const id = crypto.randomUUID();
     const ext = (file.name || 'upload').split('.').pop() || 'jpg';
     const r2Key = `photos/${id}.${ext}`;
+    const thumbR2Key = `photos/${id}-thumb.jpg`;
 
+    // Store original
     await env.CRUMBLY_R2.put(r2Key, file.stream(), {
         httpMetadata: { contentType: file.type },
     });
+
+    // Store thumbnail (if provided, otherwise use original as fallback)
+    if (thumbnail) {
+        await env.CRUMBLY_R2.put(thumbR2Key, thumbnail.stream(), {
+            httpMetadata: { contentType: 'image/jpeg' },
+        });
+    }
 
     const metadata = {
         id,
         locationId,
         locationType,
         r2Key,
+        thumbR2Key: thumbnail ? thumbR2Key : r2Key,
         contentType: file.type,
         width: parseInt(formData.get('width') || '0'),
         height: parseInt(formData.get('height') || '0'),
+        thumbWidth: parseInt(formData.get('thumbWidth') || '0'),
+        thumbHeight: parseInt(formData.get('thumbHeight') || '0'),
         createdAt: Date.now(),
     };
 
     await env.CRUMBLY_KV.put(`photo:${id}`, JSON.stringify(metadata));
     await env.CRUMBLY_KV.put(`photo-loc:${locationId}`, id);
 
-    return json({ ...metadata, url: `/api/photos/${id}/image` }, 201, headers);
+    return json({ ...metadata, url: `/api/photos/${id}/image`, originalUrl: `/api/photos/${id}/original` }, 201, headers);
 }
 
 async function handlePhotoList(env, headers) {
@@ -217,6 +266,7 @@ async function handlePhotoList(env, headers) {
         const data = await env.CRUMBLY_KV.get(key.name, 'json');
         if (data) {
             data.url = `/api/photos/${data.id}/image`;
+            data.originalUrl = `/api/photos/${data.id}/original`;
             photos.push(data);
         }
     }
@@ -224,17 +274,23 @@ async function handlePhotoList(env, headers) {
     return json(photos, 200, headers);
 }
 
-async function handlePhotoServe(id, env, headers) {
+async function handlePhotoServe(id, env, headers, variant = 'thumb') {
     const meta = await env.CRUMBLY_KV.get(`photo:${id}`, 'json');
     if (!meta) return json({ error: 'Not found' }, 404, headers);
 
-    const object = await env.CRUMBLY_R2.get(meta.r2Key);
+    // Serve thumbnail for 3D display, original for downloads
+    const key = variant === 'original' ? meta.r2Key : (meta.thumbR2Key || meta.r2Key);
+    const object = await env.CRUMBLY_R2.get(key);
     if (!object) return json({ error: 'File not found' }, 404, headers);
+
+    const contentType = variant === 'original'
+        ? (meta.contentType || 'image/jpeg')
+        : 'image/jpeg';
 
     return new Response(object.body, {
         headers: {
             ...headers,
-            'Content-Type': meta.contentType || 'image/jpeg',
+            'Content-Type': contentType,
             'Cache-Control': 'public, max-age=31536000',
         },
     });
@@ -245,6 +301,9 @@ async function handlePhotoDelete(id, env, headers) {
     if (!meta) return json({ error: 'Not found' }, 404, headers);
 
     await env.CRUMBLY_R2.delete(meta.r2Key);
+    if (meta.thumbR2Key && meta.thumbR2Key !== meta.r2Key) {
+        await env.CRUMBLY_R2.delete(meta.thumbR2Key);
+    }
     await env.CRUMBLY_KV.delete(`photo:${id}`);
     await env.CRUMBLY_KV.delete(`photo-loc:${meta.locationId}`);
 
@@ -322,6 +381,134 @@ async function handleNoteDelete(id, env, headers) {
     await env.CRUMBLY_KV.delete(`note:${id}`);
 
     return json({ deleted: id }, 200, headers);
+}
+
+// ── Video handlers ──
+
+async function handleVideoUpload(request, env, headers) {
+    const formData = await request.formData();
+    const file = formData.get('file');
+    const locationId = formData.get('locationId');
+    const locationType = formData.get('locationType') || 'screen';
+
+    if (!file || !locationId) {
+        return json({ error: 'Missing file or locationId' }, 400, headers);
+    }
+
+    // 50MB limit for video
+    const MAX_SIZE = 50 * 1024 * 1024;
+    if (file.size > MAX_SIZE) {
+        return json({ error: `File too large (max ${MAX_SIZE / 1024 / 1024}MB)` }, 413, headers);
+    }
+
+    const id = crypto.randomUUID();
+    const ext = (file.name || 'video.mp4').split('.').pop().toLowerCase();
+    const r2Key = `videos/${id}.${ext}`;
+
+    // Store video in R2
+    await env.CRUMBLY_R2.put(r2Key, file.stream(), {
+        httpMetadata: { contentType: file.type || 'video/mp4' },
+    });
+
+    // Store metadata in KV
+    const meta = {
+        id,
+        locationId,
+        locationType,
+        r2Key,
+        contentType: file.type || 'video/mp4',
+        size: file.size,
+        createdAt: Date.now(),
+    };
+
+    await env.CRUMBLY_KV.put(`video:${id}`, JSON.stringify(meta));
+
+    const result = {
+        ...meta,
+        url: `/api/videos/${id}/stream`,
+    };
+
+    return json(result, 200, headers);
+}
+
+async function handleVideoList(env, headers) {
+    const list = await env.CRUMBLY_KV.list({ prefix: 'video:' });
+    const videos = [];
+
+    for (const key of list.keys) {
+        const raw = await env.CRUMBLY_KV.get(key.name, 'json');
+        if (raw) {
+            videos.push({
+                ...raw,
+                url: `/api/videos/${raw.id}/stream`,
+            });
+        }
+    }
+
+    return json(videos, 200, headers);
+}
+
+async function handleVideoStream(id, request, env, headers) {
+    const meta = await env.CRUMBLY_KV.get(`video:${id}`, 'json');
+    if (!meta) return json({ error: 'Not found' }, 404, headers);
+
+    const range = request.headers.get('Range');
+
+    if (range) {
+        // Parse Range header: "bytes=start-end"
+        const match = range.match(/bytes=(\d+)-(\d*)/);
+        if (!match) {
+            return new Response('Invalid range', { status: 416, headers });
+        }
+
+        const start = parseInt(match[1], 10);
+        const end = match[2] ? parseInt(match[2], 10) : meta.size - 1;
+        const length = end - start + 1;
+
+        const obj = await env.CRUMBLY_R2.get(meta.r2Key, {
+            range: { offset: start, length },
+        });
+        if (!obj) return json({ error: 'Not found in storage' }, 404, headers);
+
+        return new Response(obj.body, {
+            status: 206,
+            headers: {
+                ...headers,
+                'Content-Type': meta.contentType,
+                'Content-Length': String(length),
+                'Content-Range': `bytes ${start}-${end}/${meta.size}`,
+                'Accept-Ranges': 'bytes',
+                'Cache-Control': 'public, max-age=31536000, immutable',
+            },
+        });
+    }
+
+    // No range — serve full file
+    const obj = await env.CRUMBLY_R2.get(meta.r2Key);
+    if (!obj) return json({ error: 'Not found in storage' }, 404, headers);
+
+    return new Response(obj.body, {
+        headers: {
+            ...headers,
+            'Content-Type': meta.contentType,
+            'Content-Length': String(meta.size),
+            'Accept-Ranges': 'bytes',
+            'Cache-Control': 'public, max-age=31536000, immutable',
+        },
+    });
+}
+
+async function handleVideoDelete(id, env, headers) {
+    const meta = await env.CRUMBLY_KV.get(`video:${id}`, 'json');
+    if (!meta) return json({ error: 'Not found' }, 404, headers);
+
+    // Delete from R2
+    await env.CRUMBLY_R2.delete(meta.r2Key);
+
+    // Delete metadata from KV
+    await env.CRUMBLY_KV.delete(`video:${id}`);
+
+    return json({ deleted: true }, 200, headers);
 }
 
 // ── Settings handlers ──

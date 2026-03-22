@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { scene, camera, houseGroup, furnitureGroup, exteriorGroup, sunLight } from './scene.js';
 import { renderer, onResize, checkResize, setResizeCallback } from './renderer.js';
-import { buildAllFrames } from './furniture.js';
 import { initFrames } from './frames.js';
-import { initNotes, showNoteEditor, enterPlacementMode } from './notes.js';
-import { generateFloorboards, updateFloorboardProximity, initFloorboardUI, initFloorboardContentSync } from './floorboards.js';
+import { initScreens, updateScreens } from './screens.js';
+import { initNotes, showNoteEditor, enterPlacementMode, enterPhotoPlacementMode } from './notes.js';
+import { generateFloorboards, updateFloorboardProximity, initFloorboardUI, initFloorboardContentSync, enterFloorboardEditMode } from './floorboards.js';
 import { updateFloorboardViewer } from './floorboard-viewer.js';
 import { initExteriorParticles, updateParticles } from './particles.js';
 import { loadMansionModel } from './model.js';
@@ -18,8 +18,10 @@ import { startIntro, updateIntroSpin, isIntroComplete, isSpinning, canFlythrough
 import { initControls, isControlPanelOpen } from './controls.js';
 import { initMultiplayer, updateMultiplayer } from './multiplayer.js';
 import { initMap } from './map.js';
-import { toggleGallery, isGalleryOpen } from './gallery.js';
+// Gallery disabled — file kept for future re-enable
+// import { toggleGallery, isGalleryOpen } from './gallery.js';
 import { showRoomName, showDescription, refreshRoomMenu, showRoomMenu } from './ui.js';
+import { isUnlocked, checkStoredAuth, showPasswordPrompt } from './auth.js';
 
 // ── Game State ──
 
@@ -43,12 +45,22 @@ export const gameState = {
 const FOG_COLOR = 0x705a4d;   // warm dawn fog — matches sky at hour 6
 
 export function setFogExterior() {
-    scene.fog = new THREE.Fog(FOG_COLOR, 0, 112);
+    if (!scene.fog) {
+        scene.fog = new THREE.Fog(FOG_COLOR, 0, 174);
+    } else {
+        scene.fog.near = 0;
+        scene.fog.far = 174;
+    }
 }
 
 export function setFogInterior() {
     // Moderate fog — enough density for window light shafts to scatter through
-    scene.fog = new THREE.Fog(FOG_COLOR, 4, 55);
+    if (!scene.fog) {
+        scene.fog = new THREE.Fog(FOG_COLOR, 4, 55);
+    } else {
+        scene.fog.near = 4;
+        scene.fog.far = 55;
+    }
 }
 
 // ── Build the world ──
@@ -66,20 +78,22 @@ async function buildWorld() {
 
     console.log('GLTF mansion loaded');
 
-    // Picture frames disabled — will be replaced soon
-    // buildAllFrames();
-
     initExteriorParticles();
     initGhost();
 
-    // Place interactive floorboards
-    generateFloorboards();
-    initFloorboardUI();
-    initFloorboardContentSync(); // async — marks boards with content from API
+    // Interactive features — only if authenticated
+    if (isUnlocked()) {
+        generateFloorboards().then(() => {
+            initFloorboardUI();
+            initFloorboardContentSync();
+        });
+        initNotes();
+        initFrames();
+        initScreens();
+    }
 
     // Frames disabled for now — will be replaced
     // initFrames();
-    initNotes();
 
     createSkeletonKey();
 }
@@ -277,6 +291,9 @@ function animate(time) {
     updateFloorboardProximity();
     updateFloorboardViewer();
 
+    // Video texture updates — pause distant screens, resume nearby
+    updateScreens();
+
     // Update DOF focus — always runs, same dreamy blur everywhere
     updateTiltShiftFocus();
 
@@ -409,6 +426,8 @@ function tryRestorePosition() {
         // Show "New Note" button
         const nb = document.getElementById('new-note-btn');
         if (nb) nb.classList.add('visible');
+        const pb = document.getElementById('new-photo-btn');
+        if (pb) pb.classList.add('visible');
 
         // Hide loading screen immediately
         const loadingEl = document.getElementById('loading');
@@ -428,6 +447,9 @@ function tryRestorePosition() {
 
 async function init() {
     console.log('Crumbly — initializing...');
+
+    // Check stored auth before building world — gates feature initialization
+    checkStoredAuth();
 
     await buildWorld();
 
@@ -463,10 +485,6 @@ async function init() {
     furnitureGroup.visible = true;
     exteriorGroup.visible = true;
 
-    // Hide vellum title during intro — initNavigation shows it by default
-    const vellumTitle = document.getElementById('vellum-title');
-    if (vellumTitle) vellumTitle.classList.remove('visible');
-
     // Initialize FPV movement (WASD walking with collision)
     initMovement();
 
@@ -479,11 +497,23 @@ async function init() {
         // Don't trigger shortcuts while typing in an input
         if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
 
+        // Shift+P — open secret password prompt
+        if (e.key === 'P' && e.shiftKey) {
+            showPasswordPrompt();
+            return;
+        }
+
+        // Shift+F — floorboard edit mode (requires auth)
+        if (e.key === 'F' && e.shiftKey) {
+            if (isUnlocked()) enterFloorboardEditMode();
+            return;
+        }
+
         switch (e.key.toLowerCase()) {
-            // G — toggle gallery overlay
-            case 'g':
-                toggleGallery();
-                break;
+            // G — gallery disabled
+            // case 'g':
+            //     if (isUnlocked()) toggleGallery();
+            //     break;
 
             // R — quick refresh (reload but skip flythrough, return to current position)
             case 'r':
@@ -497,16 +527,22 @@ async function init() {
 
             // C — toggle wall collision (walk through walls vs. solid walls)
             case 'c': {
+                if (!isUnlocked()) break;
                 const enabled = toggleWallCollision();
                 showDescription(enabled ? 'Wall collision on' : 'Wall collision off');
                 break;
             }
+        }
     });
 
-    // Wire up "New Note" button
+    // Wire up "New Note" and "New Photo" buttons
     const noteBtn = document.getElementById('new-note-btn');
     if (noteBtn) {
         noteBtn.addEventListener('click', () => enterPlacementMode());
+    }
+    const photoBtn = document.getElementById('new-photo-btn');
+    if (photoBtn) {
+        photoBtn.addEventListener('click', () => enterPhotoPlacementMode());
     }
 
     // Hide loading screen — intro begins
@@ -521,9 +557,13 @@ async function init() {
     // Register flythrough callbacks
     registerFlythroughLandCallback(() => {
         syncLookFromCamera();
-        // Show "New Note" button once player is inside
-        const nb = document.getElementById('new-note-btn');
-        if (nb) nb.classList.add('visible');
+        // Show "New Note" + "New Photo" buttons once player is inside (if authenticated)
+        if (isUnlocked()) {
+            const nb = document.getElementById('new-note-btn');
+            if (nb) nb.classList.add('visible');
+            const pb = document.getElementById('new-photo-btn');
+            if (pb) pb.classList.add('visible');
+        }
         // Interior DOF — tighter focus, dreamier
         setTiltShiftInterior();
         // Fade up godrays inside — warm light streaming through windows
@@ -568,8 +608,27 @@ async function init() {
         scene,
     };
 
-    // Init control panel (lil-gui)
+    // Init control panel (lil-gui) — creates GUI + loads saved settings
+    // Always runs so lighting/atmosphere matches for all visitors.
+    // GUI is hidden by default; backtick toggle only works when authenticated.
     initControls();
+
+    // Listen for mid-session unlock — initialize features that were skipped
+    window.addEventListener('auth-unlock', () => {
+        // Show "New Note" button
+        const nb = document.getElementById('new-note-btn');
+        if (nb) nb.classList.add('visible');
+        const pb = document.getElementById('new-photo-btn');
+        if (pb) pb.classList.add('visible');
+        // Initialize features that were gated
+        initNotes();
+        initFrames();
+        initScreens();
+        generateFloorboards().then(() => {
+            initFloorboardUI();
+            initFloorboardContentSync();
+        });
+    });
 
     console.log('Crumbly — ready.');
 }

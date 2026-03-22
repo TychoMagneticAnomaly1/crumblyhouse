@@ -145,15 +145,16 @@ const GROUND_EYE = 1.6;
 // ── Open the front door ──
 
 function openDoorForFlythrough() {
-    const door = exteriorGroup.getObjectByName('frontDoor');
-    if (door && gameState.objectStates['frontDoor'] !== 'open') {
-        gameState.objectStates['frontDoor'] = 'open';
-        gsap.to(door.rotation, {
-            y: -Math.PI / 2.5,
-            duration: 1.2,
-            ease: 'power2.inOut',
-        });
-    }
+    if (gameState.objectStates['frontDoor'] === 'open') return;
+    gameState.objectStates['frontDoor'] = 'open';
+
+    // GLTF double doors — geometry origin is at hinge edge
+    const doorR = mansionGroup.getObjectByName('door_026001');
+    const doorL = mansionGroup.getObjectByName('door_027001');
+    const angle = Math.PI / 2.5;
+
+    if (doorR) gsap.to(doorR.rotation, { y: angle, duration: 1.2, ease: 'power2.inOut' });
+    if (doorL) gsap.to(doorL.rotation, { y: -angle, duration: 1.2, ease: 'power2.inOut' });
 }
 
 // ── Entry Sequence (on tap during orbit) ──
@@ -286,8 +287,8 @@ export function startFlythrough() {
             // Switch to interior fog as we cross the threshold
             setFogInterior();
 
-            // Show room title
-            showEntryVellum('The Grand Foyer');
+            // Room title is shown after flythrough completes (onComplete)
+            // — no entry vellum here; the room menu is the first title the player sees.
 
             // Ghost walks past the doorway after a beat
             setTimeout(() => {

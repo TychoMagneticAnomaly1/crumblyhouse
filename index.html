@@ -61,8 +61,9 @@
         <!-- Item tooltip -->
         <div id="item-tooltip"></div>
 
-        <!-- New Note button -->
+        <!-- New Note / Photo buttons -->
         <button id="new-note-btn">New Note</button>
+        <button id="new-photo-btn">New Photo</button>
     </div>
 
     <!-- Text modal (for readable notes/letters) -->
@@ -94,18 +95,7 @@
         </div>
     </div>
 
-    <!-- Gallery overlay — shows all photos & notes, press G to toggle -->
-    <div id="gallery-overlay" class="hidden">
-        <div id="gallery-container">
-            <div id="gallery-header">Collection</div>
-            <div id="gallery-tabs">
-                <button class="gallery-tab active" data-tab="all">All</button>
-                <button class="gallery-tab" data-tab="photos">Photos</button>
-                <button class="gallery-tab" data-tab="notes">Notes</button>
-            </div>
-            <div id="gallery-grid"></div>
-        </div>
-    </div>
+    <!-- Gallery disabled — kept in gallery.js for future re-enable -->
 
     <!-- Floorboard action bar — shows when a floorboard is open -->
     <div id="floorboard-actions" class="hidden">

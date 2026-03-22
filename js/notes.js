@@ -4,7 +4,7 @@
 
 import * as THREE from 'three';
 import { scene, camera, furnitureGroup } from './scene.js';
-import { createNote, listNotes, updateNote, deleteNote } from './api.js';
+import { createNote, listNotes, updateNote, deleteNote, uploadPhoto, listPhotos, deletePhoto } from './api.js';
 import { broadcastToRoom } from './multiplayer.js';
 import { gameState } from './main.js';
 import { rooms } from './data/rooms.js';
@@ -14,6 +14,10 @@ const gsap = window.gsap;
 
 // All note meshes, keyed by API id
 const noteMap = new Map();
+
+// All placed photo meshes, keyed by API id
+const placedPhotoMap = new Map();
+const textureLoader = new THREE.TextureLoader();
 
 // ── Check if a note modal is open (editor or reader) ──
 export function isNoteModalOpen() {
@@ -80,17 +84,79 @@ export function createNoteMesh(noteData) {
     return group;
 }
 
+// ── Placed Photo 3D Object ──
+// Photos placed on surfaces — same as notes but with a texture instead of glow.
+// Uses the note API with text "[photo:{photoId}]" to store position + rotation.
+
+function createPlacedPhotoMesh(noteData, imageUrl) {
+    const group = new THREE.Group();
+    group.name = `placed-photo-${noteData.id}`;
+    group.userData.type = 'note'; // reuse note interaction for delete/reposition
+    group.userData.noteId = noteData.id;
+    group.userData.isPlacedPhoto = true;
+
+    // Textured plane — unlit so photo shows at full brightness
+    const mat = new THREE.MeshBasicMaterial({
+        color: 0x333333, // dim until texture loads
+        side: THREE.DoubleSide,
+    });
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.4), mat);
+
+    // Apply rotation
+    if (noteData.rotation) {
+        const r = noteData.rotation;
+        group.quaternion.set(r.x, r.y, r.z, r.w);
+    }
+    group.add(plane);
+
+    // Load texture
+    textureLoader.load(imageUrl, (tex) => {
+        tex.colorSpace = THREE.SRGBColorSpace;
+        mat.map = tex;
+        mat.color.setHex(0xffffff);
+        mat.needsUpdate = true;
+    });
+
+    // Position
+    const pos = noteData.position;
+    group.position.set(pos.x, pos.y, pos.z);
+
+    furnitureGroup.add(group);
+    placedPhotoMap.set(noteData.id, { group, data: noteData, imageUrl });
+    // Also add to noteMap so note interactions (delete, reposition) work
+    noteMap.set(noteData.id, { group, data: noteData });
+
+    return group;
+}
+
 // ── Init — Load all existing notes ──
 
 export async function initNotes() {
     try {
-        const notes = await listNotes();
+        const [notes, photos] = await Promise.all([listNotes(), listPhotos()]);
+
+        // Build photo lookup: photoId → thumbnail URL
+        const photoUrlMap = new Map();
+        for (const p of photos) {
+            photoUrlMap.set(p.id, p.url);
+        }
+
         for (const note of notes) {
             // Floorboard notes are revealed only when the board is opened
             if (note.locationType === 'floorboard') continue;
+
+            // Check if this note is actually a placed photo
+            const photoMatch = note.text?.match(/^\[photo:([\w-]+)\]$/);
+            if (photoMatch) {
+                const photoId = photoMatch[1];
+                const url = photoUrlMap.get(photoId);
+                if (url) createPlacedPhotoMesh(note, url);
+                continue;
+            }
+
             createNoteMesh(note);
         }
-        console.log(`Notes initialized — ${noteMap.size} notes loaded`);
+        console.log(`Notes initialized — ${noteMap.size} notes, ${placedPhotoMap.size} placed photos`);
     } catch (err) {
         console.warn('Failed to load notes:', err);
     }
@@ -105,16 +171,23 @@ let placementHighlight = null;   // glowing circle on the target surface
 let placementHit = null;         // { point, normal, quaternion } from last raycast
 let isRepositioning = null;      // noteId if repositioning an existing note
 let meshTargets = [];            // cached visible meshes for raycasting
-let placementHUD = null;         // DOM container for crosshair + bottom bar
+let placementHUD = null;         // DOM container for bottom bar
 let _placementRAF = null;        // animation frame id for mobile center-raycast
+let _usingMouse = false;         // true once mouse moves — disables center-raycast
+let _photoPlacementFile = null;  // File object when placing a photo
+let _photoPlacementBlob = null;  // blob URL for preview texture
 
 export function isPlacementMode() { return placementMode; }
 
-export function enterPlacementMode(repositionNoteId = null) {
+let _placementType = 'note'; // 'note' or 'photo'
+
+export function enterPlacementMode(repositionNoteId = null, type = 'note') {
     if (placementMode) return;
     placementMode = true;
+    _placementType = type;
     isRepositioning = repositionNoteId;
     placementHit = null;
+    _usingMouse = false;
 
     // Collect all visible meshes (exclude notes, hotspots, ghosts)
     meshTargets = [];
@@ -132,17 +205,35 @@ export function enterPlacementMode(repositionNoteId = null) {
         if (!skip) meshTargets.push(obj);
     });
 
-    // Create preview mesh (semi-transparent note)
-    const prevMat = new THREE.MeshStandardMaterial({
-        color: 0x0a0a0f,
-        emissive: 0xffd080,
-        emissiveIntensity: 1.5,
-        transparent: true,
-        opacity: 0.5,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-    });
-    placementPreview = new THREE.Mesh(new THREE.PlaneGeometry(0.25, 0.18), prevMat);
+    // Create preview mesh
+    let prevMat;
+    let previewGeo;
+
+    if (_placementType === 'photo') {
+        // Photo preview — semi-transparent rectangle showing where the photo will go
+        prevMat = new THREE.MeshBasicMaterial({
+            color: 0xffd080,
+            transparent: true,
+            opacity: 0.3,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+        });
+        previewGeo = new THREE.PlaneGeometry(0.5, 0.4);
+    } else {
+        // Note preview — glowing
+        prevMat = new THREE.MeshStandardMaterial({
+            color: 0x0a0a0f,
+            emissive: 0xffd080,
+            emissiveIntensity: 1.5,
+            transparent: true,
+            opacity: 0.5,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+        });
+        previewGeo = new THREE.PlaneGeometry(0.25, 0.18);
+    }
+
+    placementPreview = new THREE.Mesh(previewGeo, prevMat);
     placementPreview.visible = false;
     placementPreview.renderOrder = 999;
     scene.add(placementPreview);
@@ -212,16 +303,27 @@ export function exitPlacementMode() {
         cancelAnimationFrame(_placementRAF);
         _placementRAF = null;
     }
+
+    // Clean up photo placement state
+    if (_photoPlacementBlob) {
+        URL.revokeObjectURL(_photoPlacementBlob);
+        _photoPlacementBlob = null;
+    }
+    _photoPlacementFile = null;
+}
+
+// ── Photo Placement Mode ──
+// Opens file picker, then enters surface placement mode with a photo preview.
+
+export function enterPhotoPlacementMode() {
+    // Enter placement mode first — user picks a surface location,
+    // then the file picker opens on confirm.
+    enterPlacementMode(null, 'photo');
 }
 
 function buildPlacementHUD() {
     placementHUD = document.createElement('div');
     placementHUD.id = 'placement-hud';
-
-    // Crosshair
-    const crosshair = document.createElement('div');
-    crosshair.id = 'placement-crosshair';
-    placementHUD.appendChild(crosshair);
 
     // Bottom bar
     const bar = document.createElement('div');
@@ -229,7 +331,11 @@ function buildPlacementHUD() {
 
     const instructions = document.createElement('span');
     instructions.id = 'placement-instructions';
-    instructions.textContent = isRepositioning ? 'Look at a surface, then tap to reposition' : 'Look at a surface, then tap to place your note';
+    instructions.textContent = isRepositioning
+        ? 'Click a surface to reposition'
+        : _placementType === 'photo'
+            ? 'Click a surface to place your photo'
+            : 'Click a surface to place your note';
 
     const cancelBtn = document.createElement('button');
     cancelBtn.id = 'placement-cancel';
@@ -301,8 +407,8 @@ function updatePlacementPreview(clientX, clientY) {
 }
 
 function onPlacementPointerMove(e) {
-    // Update preview on desktop (mouse move)
     if (e.pointerType === 'mouse') {
+        _usingMouse = true;
         updatePlacementPreview(e.clientX, e.clientY);
     }
 }
@@ -324,11 +430,13 @@ function onPlacementKeyDown(e) {
 }
 
 // Mobile: continuously raycast from screen center (user looks around to aim)
+// Skipped on desktop where mouse controls placement directly.
 function startPlacementLoop() {
     function loop() {
         if (!placementMode) return;
-        // Always raycast from center on touch / mobile
-        updatePlacementPreview(window.innerWidth / 2, window.innerHeight / 2);
+        if (!_usingMouse) {
+            updatePlacementPreview(window.innerWidth / 2, window.innerHeight / 2);
+        }
         _placementRAF = requestAnimationFrame(loop);
     }
     _placementRAF = requestAnimationFrame(loop);
@@ -352,6 +460,43 @@ async function confirmPlacement() {
         } catch (err) {
             console.error('Note reposition failed:', err);
         }
+    } else if (_placementType === 'photo') {
+        // Photo placement: user chose a surface — now open file picker
+        // (this is a direct user gesture from pointerdown, so file picker will open)
+        const placedPosition = { ...position };
+        const placedRotation = { ...rotation };
+        const roomId = gameState.currentRoom || 'unknown';
+        exitPlacementMode();
+
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = 'image/*';
+        input.style.display = 'none';
+        document.body.appendChild(input);
+
+        input.addEventListener('change', async (e) => {
+            const file = e.target.files?.[0];
+            document.body.removeChild(input);
+            if (!file) return;
+
+            try {
+                const result = await uploadPhoto(file, `placed-${roomId}-${Date.now()}`, 'placed');
+                const noteData = await createNote(
+                    `[photo:${result.id}]`,
+                    placedPosition,
+                    roomId,
+                    'placed',
+                    null,
+                    placedRotation,
+                );
+                createPlacedPhotoMesh(noteData, result.url);
+                broadcastToRoom({ type: 'photo_upload', ...result });
+            } catch (err) {
+                console.error('Photo placement failed:', err);
+            }
+        });
+
+        input.click();
     } else {
         // New note: exit placement mode, open editor with placement data
         const placedPosition = { ...position };

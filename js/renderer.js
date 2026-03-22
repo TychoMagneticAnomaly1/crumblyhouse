@@ -22,7 +22,8 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 // Shadow maps — required for volumetric godrays light shafts
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.shadowMap.autoUpdate = true;
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
 
 // ── Resize Logic ──
 // Uses canvas.clientWidth/Height (CSS-driven size) as the source of truth.

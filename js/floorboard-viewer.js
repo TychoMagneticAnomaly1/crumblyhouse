@@ -189,7 +189,7 @@ export function handleViewerItemClick(mesh) {
 
     // Show contextual UI
     if (entry.type === 'photo') {
-        showPhotoInspectUI(entry.data.url);
+        showPhotoInspectUI(entry.data.originalUrl || entry.data.url);
     } else {
         // Notes: hide the 3D mesh and open the note editor
         mesh.visible = false;
@@ -269,7 +269,7 @@ export async function syncFloorboardContent(floorboards, boardContentMat) {
             const entry = floorboards.get(boardId);
             if (entry && !entry.hasContent) {
                 entry.hasContent = true;
-                entry.board.material = boardContentMat.clone();
+                entry.board.material = boardContentMat;
             }
         }
     } catch (e) {

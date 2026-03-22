@@ -90,18 +90,18 @@ camera.lookAt(0, 3, 0);
 // Low ambient + hemisphere for subtle fill so shadows stay deep.
 
 // Ambient — cool blue-grey fill so shadows aren't pure black
-export const ambientLight = new THREE.AmbientLight(0x556677, 0.30);
+export const ambientLight = new THREE.AmbientLight(0x556677, 0.13);
 scene.add(ambientLight);
 
-// Directional sun — behind, slight left — rim-lights the back-left edge of house
+// Directional sun — behind house, hour-6 dawn intensity
 // Added to mansionGroup in model.js so it rotates with the house.
-export const sunLight = new THREE.DirectionalLight(0xffcc77, 1.4);
-sunLight.position.set(-12, 4, -40); // behind, slight left — rim-lights back-left edge of house
+export const sunLight = new THREE.DirectionalLight(0xffcc77, 0.65);
+sunLight.position.set(0, 14.34, -204.5); // behind house, tuned via control panel
 sunLight.castShadow = true;
 sunLight.shadow.mapSize.width = 2048;
 sunLight.shadow.mapSize.height = 2048;
-sunLight.shadow.camera.near = 0.5;
-sunLight.shadow.camera.far = 150;
+sunLight.shadow.camera.near = 5;
+sunLight.shadow.camera.far = 405;
 sunLight.shadow.camera.left = -200;
 sunLight.shadow.camera.right = 200;
 sunLight.shadow.camera.top = 56;
@@ -110,7 +110,7 @@ sunLight.shadow.bias = -0.0005;
 // NOT added to scene here — added to mansionGroup in model.js so it rotates with the house
 
 // Hemisphere — sky/ground bounce for natural fill
-export const hemi = new THREE.HemisphereLight(0x667788, 0x332211, 0.35);
+export const hemi = new THREE.HemisphereLight(0x667788, 0x332211, 0.15);
 scene.add(hemi);
 
 // ── Interior bounce lights ──

@@ -7,6 +7,7 @@ import { rooms, roomEntryNodes } from './data/rooms.js';
 import { transitionToNode } from './navigation.js';
 import { gameState } from './main.js';
 import { hideRoomMenu, showRoomMenu } from './ui.js';
+import { isUnlocked } from './auth.js';
 
 // ── DOM refs ──
 
@@ -100,6 +101,7 @@ export function closeGallery() {
 }
 
 export function toggleGallery() {
+    if (!isUnlocked()) return;
     if (galleryOpen) closeGallery();
     else openGallery();
 }
@@ -233,20 +235,21 @@ function navigateToItem(roomId) {
 
 // ── Tab filtering ──
 
-tabs.forEach(tab => {
-    tab.addEventListener('click', () => {
-        currentFilter = tab.dataset.tab;
-        tabs.forEach(t => t.classList.toggle('active', t === tab));
-        buildGrid();
+// Only wire up DOM if gallery elements exist
+if (overlay) {
+    tabs.forEach(tab => {
+        tab.addEventListener('click', () => {
+            currentFilter = tab.dataset.tab;
+            tabs.forEach(t => t.classList.toggle('active', t === tab));
+            buildGrid();
+        });
     });
-});
 
-// ── Escape + click outside ──
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && galleryOpen) closeGallery();
+    });
 
-document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && galleryOpen) closeGallery();
-});
-
-overlay.addEventListener('click', (e) => {
-    if (e.target === overlay) closeGallery();
-});
+    overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) closeGallery();
+    });
+}

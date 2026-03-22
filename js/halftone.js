@@ -96,7 +96,7 @@ export function createHalftoneComposer(renderer, sceneRef, cameraRef) {
         focusDistance: 0.01,    // overridden each frame
         focusRange: 0.22,      // wide sharp zone — soft dream edges
         bokehScale: 3.5,       // visible but not overwhelming
-        resolutionScale: 1.0,
+        resolutionScale: 0.5,
     });
 
     const effectPass = new EffectPass(cameraRef, _dof);
@@ -108,7 +108,7 @@ export function createHalftoneComposer(renderer, sceneRef, cameraRef) {
         maxDensity: 0.73,
         edgeStrength: 5,
         edgeRadius: 3.3,
-        distanceAttenuation: 0,
+        distanceAttenuation: 1.74,
         color: new THREE.Color(0xFCDCA2),
         raymarchSteps: 133,
         blur: true,
@@ -142,7 +142,7 @@ export function createHalftoneComposer(renderer, sceneRef, cameraRef) {
     });
 
     _chromatic = new ChromaticAberrationEffect({
-        offset: new THREE.Vector2(0.0075, 0.001),
+        offset: new THREE.Vector2(0.0083, 0.001),
         radialModulation: true,
         modulationOffset: 0.15,
     });

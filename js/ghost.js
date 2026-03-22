@@ -167,6 +167,8 @@ export function createGhostSheet() {
 }
 
 // Animate the fabric — gentle breeze ripple on the wispy sheet
+let _clothFrame = 0;
+
 export function animateSheet(group, time) {
     const body = group.userData.bodyMesh;
     if (!body) return;
@@ -182,10 +184,14 @@ export function animateSheet(group, time) {
         if (groundLight) groundLight.intensity = 1.0 + flicker * 0.3;
     }
 
-    // Update ethereal shader time
+    // Update ethereal shader time (cheap — just a uniform)
     if (body.material.uniforms) {
         body.material.uniforms.time.value = time;
     }
+
+    // Throttle vertex deformation to every 3rd frame
+    _clothFrame++;
+    if (_clothFrame % 3 !== 0) return;
 
     const positions = body.geometry.attributes.position;
     const orig = body.userData.origPositions;
@@ -209,7 +215,6 @@ export function animateSheet(group, time) {
     }
 
     positions.needsUpdate = true;
-    body.geometry.computeVertexNormals();
 }
 
 // ── Exterior Ghosts ──

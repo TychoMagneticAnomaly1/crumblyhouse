@@ -1,9 +1,10 @@
-// ── Picture Frame Upload Lifecycle ──
-// Loads persisted photos from the API, applies them as textures to frames.
+// ── Picture Frame Upload Lifecycle (GLTF meshes) ──
+// Works with picture_* meshes from the mansion GLTF model.
+// Loads persisted photos from the API, applies them as textures.
 // Handles upload, replace, and delete operations.
 
 import * as THREE from 'three';
-import { frameRegistry } from './furniture.js';
+import { gltfFrames } from './model.js';
 import { uploadPhoto, listPhotos, deletePhoto } from './api.js';
 
 const gsap = window.gsap;
@@ -11,14 +12,6 @@ const loader = new THREE.TextureLoader();
 
 // Map of locationId → photo metadata (from API)
 const photoMap = new Map();
-
-// Gold frame material — used when a photo is present
-const goldFrameMat = new THREE.MeshStandardMaterial({
-    color: 0xc8a84e,
-    roughness: 0.3,
-    metalness: 0.8,
-    side: THREE.DoubleSide,
-});
 
 // ── Load all existing photos on init ──
 
@@ -37,60 +30,64 @@ export async function initFrames() {
     }
 }
 
-// ── Apply photo texture to a frame ──
+// ── Apply photo texture to a frame's overlay plane ──
+// The original frame mesh keeps its texture (decorative border).
+// The overlay plane inside the frame gets the user's photo.
 
 function applyPhotoToFrame(locationId, imageUrl) {
-    const entry = frameRegistry.get(locationId);
+    const entry = gltfFrames.get(locationId);
     if (!entry) return;
+    const overlay = entry.overlay;
 
     loader.load(imageUrl, (tex) => {
         tex.colorSpace = THREE.SRGBColorSpace;
 
-        // Full-color print — unlit (MeshBasicMaterial), not glowing
-        const mat = new THREE.MeshBasicMaterial({
+        // Cover-fit: crop to fill the frame while maintaining aspect ratio
+        const planeGeo = overlay.geometry;
+        planeGeo.computeBoundingBox();
+        const pw = planeGeo.boundingBox.max.x - planeGeo.boundingBox.min.x;
+        const ph = planeGeo.boundingBox.max.y - planeGeo.boundingBox.min.y;
+        const planeAspect = pw / ph;
+        const imgAspect = tex.image.width / tex.image.height;
+
+        if (imgAspect > planeAspect) {
+            // Photo is wider — crop sides
+            const scale = planeAspect / imgAspect;
+            tex.repeat.set(scale, 1);
+            tex.offset.set((1 - scale) / 2, 0);
+        } else {
+            // Photo is taller — crop top/bottom
+            const scale = imgAspect / planeAspect;
+            tex.repeat.set(1, scale);
+            tex.offset.set(0, (1 - scale) / 2);
+        }
+
+        if (overlay.material?.dispose) overlay.material.dispose();
+        overlay.material = new THREE.MeshBasicMaterial({
             map: tex,
             side: THREE.DoubleSide,
         });
-
-        // Replace canvas material
-        if (entry.canvasMesh.material.dispose) entry.canvasMesh.material.dispose();
-        entry.canvasMesh.material = mat;
-
-        // Switch frame borders to gold
-        entry.group.traverse(child => {
-            if (child.isMesh && child !== entry.canvasMesh) {
-                child.material = goldFrameMat;
-            }
-        });
-
-        entry.group.userData.isEmpty = false;
-        entry.group.userData.photoUrl = imageUrl;
+        entry.mesh.userData.isEmpty = false;
+        entry.mesh.userData.photoUrl = imageUrl;
     });
 }
 
-// Revert frame to dark/empty
+// ── Revert frame to empty (hide overlay) ──
+
 function revertFrameToEmpty(locationId) {
-    const entry = frameRegistry.get(locationId);
+    const entry = gltfFrames.get(locationId);
     if (!entry) return;
+    const overlay = entry.overlay;
 
-    const darkMat = new THREE.MeshStandardMaterial({
-        color: 0x0c0c12, roughness: 1.0, metalness: 0.0, side: THREE.DoubleSide,
+    if (overlay.material?.dispose) overlay.material.dispose();
+    overlay.material = new THREE.MeshBasicMaterial({
+        color: 0x0c0c12,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0,
     });
-    const frameMat = new THREE.MeshStandardMaterial({
-        color: 0x0a0a0f, roughness: 1.0, metalness: 0.0, side: THREE.DoubleSide,
-    });
-
-    if (entry.canvasMesh.material.dispose) entry.canvasMesh.material.dispose();
-    entry.canvasMesh.material = darkMat;
-
-    entry.group.traverse(child => {
-        if (child.isMesh && child !== entry.canvasMesh) {
-            child.material = frameMat;
-        }
-    });
-
-    entry.group.userData.isEmpty = true;
-    entry.group.userData.photoUrl = null;
+    entry.mesh.userData.isEmpty = true;
+    entry.mesh.userData.photoUrl = null;
 }
 
 // ── Trigger file upload for a frame ──
@@ -169,11 +166,19 @@ export function showPhotoOptions(locationId) {
         cursor: pointer; border-radius: 2px; letter-spacing: 0.08em;
     `;
 
-    panel.innerHTML = `
-        <button style="${btnStyle}" id="photo-opt-replace">Replace Photo</button>
-        <button style="${btnStyle}" id="photo-opt-delete">Remove Photo</button>
-        <button style="${btnStyle}" id="photo-opt-close">Close</button>
-    `;
+    const hasPhoto = photoMap.has(locationId);
+    if (hasPhoto) {
+        panel.innerHTML = `
+            <button style="${btnStyle}" id="photo-opt-replace">Replace Photo</button>
+            <button style="${btnStyle}" id="photo-opt-delete">Remove Photo</button>
+            <button style="${btnStyle}" id="photo-opt-close">Close</button>
+        `;
+    } else {
+        panel.innerHTML = `
+            <button style="${btnStyle}" id="photo-opt-replace">Upload Photo</button>
+            <button style="${btnStyle}" id="photo-opt-close">Close</button>
+        `;
+    }
 
     modal.appendChild(panel);
     document.body.appendChild(modal);
@@ -190,7 +195,8 @@ export function showPhotoOptions(locationId) {
         promptPhotoUpload(locationId);
     });
 
-    document.getElementById('photo-opt-delete').addEventListener('click', async () => {
+    const deleteBtn = document.getElementById('photo-opt-delete');
+    if (deleteBtn) deleteBtn.addEventListener('click', async () => {
         close();
         await removePhotoFromFrame(locationId);
     });

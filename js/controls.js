@@ -10,6 +10,7 @@ import { getPostProcessingRefs } from './halftone.js';
 import { ghostLightMult } from './main.js';
 import { materialUniforms } from './model.js';
 import { loadSettings, saveSettings } from './api.js';
+import { isUnlocked } from './auth.js';
 
 const STORAGE_KEY = 'crumbly-world-settings';
 
@@ -193,6 +194,8 @@ export function isControlPanelOpen() {
 }
 
 export function initControls() {
+    if (_gui) return _gui; // Already initialized
+
     const gui = new GUI({ title: 'World Controls', width: 300 });
     _gui = gui;
     gui.domElement.style.zIndex = '1000';
@@ -201,7 +204,7 @@ export function initControls() {
     gui.hide(); // Hidden by default — press ` (backtick) to toggle
 
     document.addEventListener('keydown', (e) => {
-        if (e.key === '`' || e.code === 'Backquote') {
+        if ((e.key === '`' || e.code === 'Backquote') && isUnlocked()) {
             gui._hidden ? gui.show() : gui.hide();
         }
     });
@@ -497,7 +500,7 @@ export function initControls() {
 
     lightFolder.add(ghostLightMult, 'value', 0, 5, 0.05).name('Ghost Light Mult');
 
-    const windowParams = { multiplier: 1.0 };
+    const windowParams = { multiplier: 0.65 };
     lightFolder.add(windowParams, 'multiplier', 0, 5, 0.05).name('Window Light Mult')
         .onChange(v => {
             const tod = timeOfDayLerp(timeParams.hour);

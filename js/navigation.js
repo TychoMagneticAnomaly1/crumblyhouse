@@ -7,11 +7,13 @@ import { showRoomName, showDescription, showRoomMenu, hideRoomMenu, refreshRoomM
 import { isSpinning } from './flythrough.js';
 import { mansionGroup } from './model.js';
 import { promptPhotoUpload, showPhotoOptions, frameHasPhoto } from './frames.js';
+import { promptVideoUpload, showVideoOptions, screenHasVideo } from './screens.js';
 import { showNoteReader, showNoteEditor, isNoteModalOpen, isPlacementMode } from './notes.js';
-import { toggleFloorboard, closeFloorboard } from './floorboards.js';
+import { toggleFloorboard, closeFloorboard, isFloorboardEditMode } from './floorboards.js';
 import { isFlyMode, cancelFlyMode } from './movement.js';
 import { isFloorboardViewerOpen, getViewerMeshes, handleViewerItemClick, closeFloorboardViewer, hideFloorboardActions } from './floorboard-viewer.js';
 import { isGalleryOpen } from './gallery.js';
+import { isUnlocked } from './auth.js';
 
 const gsap = window.gsap;
 
@@ -156,16 +158,13 @@ function openDoor() {
     doorOpen = true;
     gameState.objectStates['frontDoor'] = 'open';
 
-    // Door is in exteriorGroup (rotates with the house)
-    const door = exteriorGroup.getObjectByName('frontDoor');
-    if (door) {
-        // Door pivot is at the hinge edge — rotate inward (negative Y to swing into the house)
-        gsap.to(door.rotation, {
-            y: -Math.PI / 2.5,
-            duration: 1.5,
-            ease: 'power2.inOut',
-        });
-    }
+    // GLTF double doors — geometry origin is at hinge edge
+    const doorR = mansionGroup.getObjectByName('door_026001');
+    const doorL = mansionGroup.getObjectByName('door_027001');
+    const angle = Math.PI / 2.5;
+
+    if (doorR) gsap.to(doorR.rotation, { y: angle, duration: 1.5, ease: 'power2.inOut' });
+    if (doorL) gsap.to(doorL.rotation, { y: -angle, duration: 1.5, ease: 'power2.inOut' });
 
     showDescription('The front door swings inward. Stale air breathes out like a sigh.');
 }
@@ -289,7 +288,7 @@ function handleTap(clientX, clientY) {
     if (gameState.isTransitioning) return;
 
     // Block navigation clicks while gallery, note modal, or placement mode is open
-    if (isGalleryOpen() || isNoteModalOpen() || isPlacementMode()) return;
+    if (isGalleryOpen() || isNoteModalOpen() || isPlacementMode() || isFloorboardEditMode()) return;
 
     // If inspecting an object, any tap returns to previous position
     if (inspectState) {
@@ -330,7 +329,7 @@ function handleTap(clientX, clientY) {
         for (const hit of furnitureHits) {
             let obj = hit.object;
             while (obj && obj !== furnitureGroup) {
-                if (obj.userData?.type && ['photo', 'note', 'key', 'floorboard'].includes(obj.userData.type)) {
+                if (obj.userData?.type && ['photo', 'note', 'key', 'floorboard', 'frame', 'screen'].includes(obj.userData.type)) {
                     handleInteractableClick(obj);
                     return;
                 }
@@ -339,12 +338,31 @@ function handleTap(clientX, clientY) {
         }
     }
 
-    // 2. Check front door
-    const doorPivot = exteriorGroup.getObjectByName('frontDoor');
-    if (doorPivot) {
-        const doorHits = raycaster.intersectObjects(doorPivot.children, true);
+    // 1c. Check GLTF model for interactive meshes (picture frames, TV screens)
+    if (gameState.currentRoom) {
+        const mansionHits = raycaster.intersectObjects(mansionGroup.children, true);
+        for (const hit of mansionHits) {
+            let obj = hit.object;
+            while (obj && obj !== mansionGroup) {
+                if (obj.userData?.type && ['frame', 'screen'].includes(obj.userData.type)) {
+                    handleInteractableClick(obj);
+                    return;
+                }
+                obj = obj.parent;
+            }
+        }
+    }
+
+    // 2. Check front door (GLTF double doors)
+    const gltfDoors = [mansionGroup.getObjectByName('door_026001'), mansionGroup.getObjectByName('door_027001')].filter(Boolean);
+    if (gltfDoors.length) {
+        const doorHits = raycaster.intersectObjects(gltfDoors, false);
         if (doorHits.length > 0) {
-            handleInteractableClick(doorHits[0].object);
+            if (!doorOpen) {
+                openDoor();
+            } else {
+                transitionToNode('front-door');
+            }
             return;
         }
     }
@@ -500,6 +518,8 @@ function applyDragDelta(dxRot, dyRot, isOutside) {
 // ── Pointer Down — start tracking for drag or tap ──
 
 function onPointerDown(event) {
+    // Don't track drags starting on UI elements
+    if (event.target.closest('button, input, #floorboard-actions, #placement-bar, #note-modal, #gallery-overlay, #auth-overlay')) return;
     touch.active = true;
     touch.startX = event.clientX;
     touch.startY = event.clientY;
@@ -557,6 +577,8 @@ function onPointerUp(event) {
     if (!touch.moved) {
         // Don't fire navigation taps during placement mode — placement handles its own clicks
         if (isPlacementMode()) return;
+        // Don't fire navigation taps when clicking UI buttons/overlays
+        if (event.target.closest('button, input, #floorboard-actions, #placement-bar, #note-modal, #gallery-overlay, #auth-overlay')) return;
         handleTap(event.clientX, event.clientY);
     }
 }
@@ -565,7 +587,7 @@ function handleInteractableClick(object) {
     // Walk up the hierarchy to find a named interactable
     let target = object;
     while (target) {
-        if (target.name === 'frontDoor') {
+        if (target.name === 'door_026001' || target.name === 'door_027001') {
             if (!doorOpen) {
                 openDoor();
             } else {
@@ -581,14 +603,22 @@ function handleInteractableClick(object) {
     const type = target.userData.type;
 
     if (type === 'note' && target.userData.noteId) {
-        // User-placed note — show reader in-place without moving camera
+        if (!isUnlocked()) return;
         showNoteReader(target.userData.noteId);
     } else if (type === 'photo' || type === 'note') {
+        if (!isUnlocked()) return;
         inspectObject(target);
     } else if (type === 'key') {
         pickUpKey(target);
     } else if (type === 'floorboard') {
+        if (!isUnlocked()) return;
         toggleFloorboard(target.userData.boardId);
+    } else if (type === 'frame') {
+        if (!isUnlocked()) return;
+        inspectObject(target);
+    } else if (type === 'screen') {
+        if (!isUnlocked()) return;
+        inspectObject(target);
     }
 }
 
@@ -672,6 +702,14 @@ function inspectObject(object) {
                 }
             } else if (object.userData.type === 'photo') {
                 showDescription('A portrait stares back at you. The eyes follow, unblinking.');
+            } else if (object.userData.type === 'frame' && object.userData.frameId) {
+                const fid = object.userData.frameId;
+                // Always show options modal — has Upload or Replace button
+                // (can't programmatically open file picker from setTimeout)
+                showPhotoOptions(fid);
+            } else if (object.userData.type === 'screen' && object.userData.screenId) {
+                const sid = object.userData.screenId;
+                showVideoOptions(sid);
             }
         },
     });
@@ -816,7 +854,7 @@ function updateCursor(event) {
         for (const hit of furnitureHits) {
             let obj = hit.object;
             while (obj && obj !== furnitureGroup) {
-                if (obj.userData?.type && ['photo', 'note', 'key', 'floorboard'].includes(obj.userData.type)) {
+                if (obj.userData?.type && ['photo', 'note', 'key', 'floorboard', 'frame', 'screen'].includes(obj.userData.type)) {
                     document.body.classList.add('cursor-pointer');
                     return;
                 }
@@ -825,9 +863,24 @@ function updateCursor(event) {
         }
     }
 
-    const doorPivot = exteriorGroup.getObjectByName('frontDoor');
-    if (doorPivot) {
-        const doorHits = raycaster.intersectObjects(doorPivot.children, true);
+    // Check GLTF model for interactive meshes (picture frames, TV screens)
+    if (gameState.currentRoom) {
+        const mansionHits = raycaster.intersectObjects(mansionGroup.children, true);
+        for (const hit of mansionHits) {
+            let obj = hit.object;
+            while (obj && obj !== mansionGroup) {
+                if (obj.userData?.type && ['frame', 'screen'].includes(obj.userData.type)) {
+                    document.body.classList.add('cursor-pointer');
+                    return;
+                }
+                obj = obj.parent;
+            }
+        }
+    }
+
+    const gltfDoorsHover = [mansionGroup.getObjectByName('door_026001'), mansionGroup.getObjectByName('door_027001')].filter(Boolean);
+    if (gltfDoorsHover.length) {
+        const doorHits = raycaster.intersectObjects(gltfDoorsHover, false);
         if (doorHits.length > 0) {
             document.body.classList.add('cursor-pointer');
             return;
@@ -994,9 +1047,11 @@ export function initNavigation() {
     // Start inside — show interior, hide exterior
     updateGroupVisibility(true);
 
-    // Show room menu for current room
+    // Show room menu only if we're already inside a room
     refreshRoomMenu(gameState.currentRoom);
-    showRoomMenu();
+    if (gameState.currentRoom) {
+        showRoomMenu();
+    }
 
     console.log('Navigation initialized — FPV free-look, WASD movement, touch support');
 }
