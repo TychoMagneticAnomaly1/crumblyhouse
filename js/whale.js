@@ -1,55 +1,160 @@
 // ── Sky Whale ──
-// An animated whale that swims slowly through the sky above the mansion.
-// Loaded from a GLTF model with skeletal swim animation.
+// An animated whale that swims through the sky above the mansion.
+// Starts far off, glides slowly over the house, disappears, returns later.
+// Click the whale to ride it. Click the ground to dismount.
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { scene } from './scene.js';
+import { exteriorGroup, camera } from './scene.js';
+import { gameState } from './main.js';
+import { syncLookFromCamera } from './navigation.js';
+import { showDescription } from './ui.js';
 
 let mixer = null;
 let whaleGroup = null;
+let whaleAction = null;
 
-// Lazy figure-8 path over the house — swims across, banks, comes back at a different angle
-const HOUSE_CENTER = new THREE.Vector3(0, 0, -5);
-const ORBIT_HEIGHT = 22;
-const WHALE_SCALE = 0.18; // 91 units * 0.18 ≈ 16 units long
-const PATH_SPEED = 0.015; // slow, dreamy
+const WHALE_SCALE = 0.18;
+const SWIM_HEIGHT = 30;
+const SWIM_SPEED = 1.8; // units/sec — very slow, majestic glide
 
-// Figure-8 radii — asymmetric for natural feel
-const RADIUS_X = 35;
-const RADIUS_Z = 50;
+// ── Swim state ──
+let swimState = 'waiting'; // 'waiting' | 'swimming'
+let waitTimer = 0;
+let startPos = new THREE.Vector3();
+let endPos = new THREE.Vector3();
+let progress = 0;
+let totalDist = 1;
 
-let t = 0; // path parameter
+// ── Riding state ──
+let _riding = false;
+const RIDE_OFFSET = new THREE.Vector3(0, 5, 0); // sit on top of the whale
+const _rideTarget = new THREE.Vector3();
+
+export function isRidingWhale() { return _riding; }
+
+export function mountWhale() {
+    if (!whaleGroup || !whaleGroup.visible || _riding) return;
+    _riding = true;
+    gameState.inputEnabled = false;
+    gameState.isTransitioning = true;
+
+    // Fly camera up to the whale
+    const gsap = window.gsap;
+    const whaleWorldPos = new THREE.Vector3();
+    whaleGroup.getWorldPosition(whaleWorldPos);
+    _rideTarget.copy(whaleWorldPos).add(RIDE_OFFSET);
+
+    gsap.to(camera.position, {
+        x: _rideTarget.x,
+        y: _rideTarget.y,
+        z: _rideTarget.z,
+        duration: 2.5,
+        ease: 'power2.inOut',
+        onComplete: () => {
+            gameState.isTransitioning = false;
+            // Face the whale's travel direction
+            const ahead = new THREE.Vector3();
+            whaleGroup.getWorldDirection(ahead);
+            const lookTarget = camera.position.clone().add(ahead.multiplyScalar(10));
+            camera.lookAt(lookTarget);
+            syncLookFromCamera();
+            // Enable look-around (arrow keys, mouse drag) while riding
+            gameState.inputEnabled = true;
+            showDescription('Click to dismount');
+        },
+    });
+}
+
+export function dismountWhale() {
+    if (!_riding) return;
+    _riding = false;
+
+    const gsap = window.gsap;
+    gameState.isTransitioning = true;
+
+    // Drop camera back to ground level at current XZ
+    const groundY = 1.6;
+    gsap.to(camera.position, {
+        y: groundY,
+        duration: 2.0,
+        ease: 'power2.in',
+        onComplete: () => {
+            gameState.isTransitioning = false;
+            gameState.inputEnabled = true;
+            syncLookFromCamera();
+            showDescription('');
+        },
+    });
+}
+
+// ── Smooth orientation ──
+const _currentQuat = new THREE.Quaternion();
+const _targetQuat = new THREE.Quaternion();
+const _lookTarget = new THREE.Vector3();
+const _up = new THREE.Vector3(0, 1, 0);
+const _lookMatrix = new THREE.Matrix4();
+let _orientationInit = false;
+
+function pickNewPass() {
+    const angle = Math.random() * Math.PI * 2;
+    const dist = 140;
+
+    startPos.set(
+        Math.cos(angle) * dist,
+        SWIM_HEIGHT + (Math.random() - 0.5) * 6,
+        Math.sin(angle) * dist - 5,
+    );
+
+    const exitAngle = angle + Math.PI + (Math.random() - 0.5) * 0.6;
+    endPos.set(
+        Math.cos(exitAngle) * dist,
+        SWIM_HEIGHT + (Math.random() - 0.5) * 6,
+        Math.sin(exitAngle) * dist - 5,
+    );
+
+    totalDist = startPos.distanceTo(endPos);
+    progress = 0;
+    swimState = 'swimming';
+    _orientationInit = false;
+}
 
 export async function initWhale() {
     const loader = new GLTFLoader();
 
     return new Promise((resolve) => {
         loader.load('models/whale.glb', (gltf) => {
-            whaleGroup = gltf.scene;
+            whaleGroup = new THREE.Group();
             whaleGroup.name = 'sky-whale';
-            whaleGroup.scale.setScalar(WHALE_SCALE);
 
-            // Keep the original model texture as-is
+            const inner = gltf.scene;
+            inner.scale.setScalar(WHALE_SCALE);
+            inner.rotation.x = Math.PI;
+            whaleGroup.add(inner);
+
+            // Mark all meshes as clickable whale
             whaleGroup.traverse((child) => {
                 if (child.isMesh) {
                     child.castShadow = false;
                     child.receiveShadow = false;
+                    child.userData.type = 'whale';
                 }
             });
 
-            // Position at start of orbit
-            updateWhalePosition(0);
-            scene.add(whaleGroup);
+            whaleGroup.position.set(140, SWIM_HEIGHT, -5);
+            whaleGroup.visible = false;
+            exteriorGroup.add(whaleGroup);
 
-            // Set up animation mixer
             if (gltf.animations.length > 0) {
-                mixer = new THREE.AnimationMixer(whaleGroup);
-                const clip = gltf.animations[0]; // swim_fast
-                const action = mixer.clipAction(clip);
-                action.timeScale = 0.35; // slow dreamy swim
-                action.play();
+                mixer = new THREE.AnimationMixer(inner);
+                const clip = gltf.animations[0];
+                whaleAction = mixer.clipAction(clip);
+                whaleAction.timeScale = 0.25;
+                whaleAction.play();
             }
+
+            waitTimer = 3 + Math.random() * 5;
+            swimState = 'waiting';
 
             console.log('Sky whale loaded');
             resolve();
@@ -60,42 +165,83 @@ export async function initWhale() {
     });
 }
 
-// Lemniscate (figure-8) — crosses over the house center twice per loop
-function lemniscatePos(u) {
-    // Lemniscate of Bernoulli: x = cos(u) / (1 + sin²(u)), z = sin(u)cos(u) / (1 + sin²(u))
-    const sinU = Math.sin(u);
-    const cosU = Math.cos(u);
-    const denom = 1 + sinU * sinU;
-    return {
-        x: HOUSE_CENTER.x + (RADIUS_X * cosU) / denom,
-        z: HOUSE_CENTER.z + (RADIUS_Z * sinU * cosU) / denom,
-    };
-}
+const _lerpPos = new THREE.Vector3();
+const _aheadPos = new THREE.Vector3();
+const _whaleWorldPos = new THREE.Vector3();
 
 function updateWhalePosition(delta) {
     if (!whaleGroup) return;
 
-    t += PATH_SPEED * delta;
+    if (swimState === 'waiting') {
+        // If riding, don't let the whale disappear — start a new pass immediately
+        if (_riding) {
+            pickNewPass();
+            whaleGroup.visible = true;
+            return;
+        }
+        waitTimer -= delta;
+        if (waitTimer <= 0) {
+            pickNewPass();
+            whaleGroup.visible = true;
+        }
+        return;
+    }
 
-    const pos = lemniscatePos(t);
+    progress += (SWIM_SPEED * delta) / totalDist;
 
-    // Gentle vertical bob
-    const bob = Math.sin(t * 1.5) * 2.0;
-    const y = ORBIT_HEIGHT + bob;
+    if (progress >= 1) {
+        if (_riding) {
+            // Don't hide — start new pass seamlessly
+            pickNewPass();
+            return;
+        }
+        whaleGroup.visible = false;
+        swimState = 'waiting';
+        waitTimer = 20 + Math.random() * 30;
+        return;
+    }
 
-    whaleGroup.position.set(pos.x, y, pos.z);
+    const t = progress * progress * (3 - 2 * progress);
+    _lerpPos.lerpVectors(startPos, endPos, t);
 
-    // Face the direction of travel
-    const ahead = lemniscatePos(t + 0.02);
-    whaleGroup.lookAt(ahead.x, y + Math.sin(t * 0.7) * 0.5, ahead.z);
+    const bodyWave = Math.sin(progress * Math.PI * 2) * 1.2;
+    const ripple = Math.sin(progress * Math.PI * 8) * 0.3;
+    _lerpPos.y += bodyWave + ripple;
 
-    // Bank into turns — roll based on curvature
-    const dx = ahead.x - pos.x;
-    const dz = ahead.z - pos.z;
-    const further = lemniscatePos(t + 0.04);
-    const ddx = further.x - 2 * ahead.x + pos.x;
-    const curvature = ddx / (Math.sqrt(dx * dx + dz * dz) + 0.001);
-    whaleGroup.rotation.z = curvature * 2.0;
+    whaleGroup.position.copy(_lerpPos);
+
+    // Smooth orientation
+    const aheadProgress = Math.min(progress + 0.005, 0.999);
+    const aheadT = aheadProgress * aheadProgress * (3 - 2 * aheadProgress);
+    _aheadPos.lerpVectors(startPos, endPos, aheadT);
+    _aheadPos.y += Math.sin(aheadProgress * Math.PI * 2) * 1.2
+                 + Math.sin(aheadProgress * Math.PI * 8) * 0.3;
+
+    _lookTarget.copy(_aheadPos);
+    _lookMatrix.lookAt(_lerpPos, _lookTarget, _up);
+    _targetQuat.setFromRotationMatrix(_lookMatrix);
+
+    if (!_orientationInit) {
+        _currentQuat.copy(_targetQuat);
+        _orientationInit = true;
+    }
+
+    _currentQuat.slerp(_targetQuat, Math.min(delta * 1.5, 0.08));
+    whaleGroup.quaternion.copy(_currentQuat);
+
+    const roll = Math.sin(progress * Math.PI * 3) * 0.06;
+    whaleGroup.rotateZ(roll);
+
+    const pitchWave = Math.cos(progress * Math.PI * 2) * 0.04;
+    whaleGroup.rotateX(pitchWave);
+
+    // ── Ride: camera follows whale ──
+    if (_riding && !gameState.isTransitioning) {
+        whaleGroup.getWorldPosition(_whaleWorldPos);
+        _rideTarget.copy(_whaleWorldPos).add(RIDE_OFFSET);
+        // Smooth follow — don't snap
+        camera.position.lerp(_rideTarget, Math.min(delta * 3, 0.15));
+    }
 }
 
 export function updateWhale(delta) {

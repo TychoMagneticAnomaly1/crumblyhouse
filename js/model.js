@@ -82,8 +82,8 @@ export const mansionGroup = new THREE.Group();
 mansionGroup.name = 'mansion-wrapper';
 scene.add(mansionGroup);
 
-// Sun rotates with the house — consistent rim-light as the scene spins
-mansionGroup.add(sunLight);
+// Sun is in world space — fixed godrays direction regardless of mansion rotation
+scene.add(sunLight);
 
 /**
  * Load the mansion GLTF/GLB model.
@@ -98,17 +98,48 @@ export function loadMansionModel(url, onProgress) {
             (gltf) => {
                 const model = gltf.scene;
 
-                // ── Remove unwanted elements (collect then remove to avoid mutating during traverse) ──
+                // ── Remove unwanted elements + thin vegetation ──
                 const toRemove = [];
+                const vegCounters = { fir: 0, tree: 0, grass: 0, leaves: 0 };
+                const HOUSE_X = 0, HOUSE_Z = -5;
+
                 model.traverse(child => {
-                    if (child.name && shouldHide(child.name)) {
+                    if (!child.name) return;
+
+                    // Remove hidden prefixes (fences, roads, etc.)
+                    if (shouldHide(child.name)) {
                         toRemove.push(child);
+                        return;
+                    }
+
+                    // Thin vegetation — keep every Nth based on distance from house
+                    const n = child.name;
+                    let vegKey = null;
+                    if (n.startsWith('fir_') || n.startsWith('fir.')) vegKey = 'fir';
+                    else if (n.startsWith('tree_') || n.startsWith('tree.')) vegKey = 'tree';
+                    else if (n.startsWith('grass_') || n.startsWith('grass.')) vegKey = 'grass';
+                    else if (n.startsWith('leaves_') || n.startsWith('leaves.')) vegKey = 'leaves';
+
+                    if (vegKey) {
+                        vegCounters[vegKey]++;
+                        const wp = new THREE.Vector3();
+                        child.getWorldPosition(wp);
+                        const dist = Math.sqrt((wp.x - HOUSE_X) ** 2 + (wp.z - HOUSE_Z) ** 2);
+
+                        // Near house (<30): keep all. Mid (30-60): keep 1 in 2. Far (>60): keep 1 in 4
+                        if (dist > 60) {
+                            if (vegCounters[vegKey] % 4 !== 0) toRemove.push(child);
+                        } else if (dist > 30) {
+                            if (vegCounters[vegKey] % 2 !== 0) toRemove.push(child);
+                        }
                     }
                 });
+
                 let hidden = toRemove.length;
                 for (const child of toRemove) {
                     if (child.parent) child.parent.remove(child);
                 }
+                console.log(`Scene optimized: ${hidden} elements removed (incl. vegetation thinning)`);
 
                 // ── Scale hedge bushes taller — walkable maze height ──
                 // bush_006 through bush_009 form the hedge maze.

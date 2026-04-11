@@ -8,12 +8,13 @@ import { isSpinning } from './flythrough.js';
 import { mansionGroup } from './model.js';
 import { promptPhotoUpload, showPhotoOptions, frameHasPhoto } from './frames.js';
 import { promptVideoUpload, showVideoOptions, screenHasVideo } from './screens.js';
-import { showNoteReader, showNoteEditor, isNoteModalOpen, isPlacementMode } from './notes.js';
+import { showNoteReader, showNoteEditor, showPhotoViewer, isNoteModalOpen, isPlacementMode } from './notes.js';
 import { toggleFloorboard, closeFloorboard, isFloorboardEditMode } from './floorboards.js';
 import { isFlyMode, cancelFlyMode } from './movement.js';
 import { isFloorboardViewerOpen, getViewerMeshes, handleViewerItemClick, closeFloorboardViewer, hideFloorboardActions } from './floorboard-viewer.js';
 import { isGalleryOpen } from './gallery.js';
 import { isUnlocked } from './auth.js';
+import { isRidingWhale, mountWhale, dismountWhale } from './whale.js';
 
 const gsap = window.gsap;
 
@@ -27,7 +28,7 @@ const mouse = new THREE.Vector2();
 // Inside: absolute yaw/pitch free-look via Euler angles (FPV)
 
 const lookOffset = { x: 0, y: 0 }; // x = yaw (absolute), y = pitch (absolute)
-const lookSpeed = 0.03;
+const LOOK_SPEED = 1.8; // radians per second (frame-rate independent)
 const keysDown = new Set();
 
 const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -314,6 +315,25 @@ function handleTap(clientX, clientY) {
         return;
     }
 
+    // 0. Whale riding — click ground to dismount, click whale to mount
+    if (isRidingWhale()) {
+        dismountWhale();
+        return;
+    }
+
+    // 0b. Check if whale was clicked — raycast against exteriorGroup for whale meshes
+    const exteriorHits = raycaster.intersectObjects(exteriorGroup.children, true);
+    for (const hit of exteriorHits) {
+        let obj = hit.object;
+        while (obj && obj !== exteriorGroup) {
+            if (obj.userData?.type === 'whale') {
+                mountWhale();
+                return;
+            }
+            obj = obj.parent;
+        }
+    }
+
     // 1. Check interactable objects first (photo frames, special items)
     const interactableHits = raycaster.intersectObjects(interactableGroup.children, true);
     if (interactableHits.length > 0) {
@@ -367,30 +387,21 @@ function handleTap(clientX, clientY) {
         }
     }
 
-    // 3. Click-to-navigate: raycast against hotspot hitboxes (camera nodes)
-    const hotspotHits = raycaster.intersectObjects(hotspotGroup.children, true);
-    if (hotspotHits.length > 0) {
-        const nodeId = hotspotHits[0].object.userData.nodeId;
-        if (nodeId && nodeId !== gameState.currentNode) {
-            transitionToNode(nodeId);
-            return;
-        }
-    }
+    // 3. Hotspot click-to-navigate disabled — use WASD + map only
+    // const hotspotHits = raycaster.intersectObjects(hotspotGroup.children, true);
+    // if (hotspotHits.length > 0) {
+    //     const nodeId = hotspotHits[0].object.userData.nodeId;
+    //     if (nodeId && nodeId !== gameState.currentNode) {
+    //         transitionToNode(nodeId);
+    //         return;
+    //     }
+    // }
 
-    // 4. Click on world geometry — check for stairs only (no walk-toward-point)
-    if (gameState.currentRoom) {
-        const meshTargets = [];
-        scene.traverse((obj) => {
-            if (obj.isMesh && obj.visible) {
-                meshTargets.push(obj);
-            }
-        });
-        const worldHits = raycaster.intersectObjects(meshTargets, false);
+    // 4. Stair detection — use mansion model directly (no scene.traverse)
+    if (gameState.currentRoom && mansionGroup) {
+        const worldHits = raycaster.intersectObjects(mansionGroup.children, true);
         if (worldHits.length > 0) {
-            const hitPoint = worldHits[0].point;
-
-            // Check if the hit point is on a staircase — trigger floor transition
-            const stairTarget = getStairTransition(hitPoint);
+            const stairTarget = getStairTransition(worldHits[0].point);
             if (stairTarget) {
                 console.log(`Stair transition → ${stairTarget}`);
                 transitionToNode(stairTarget);
@@ -604,10 +615,15 @@ function handleInteractableClick(object) {
 
     if (type === 'note' && target.userData.noteId) {
         if (!isUnlocked()) return;
-        showNoteReader(target.userData.noteId);
+        // Placed photos get a photo viewer, not the note reader
+        if (target.userData.isPlacedPhoto) {
+            showPhotoViewer(target.userData.noteId);
+        } else {
+            showNoteReader(target.userData.noteId);
+        }
     } else if (type === 'photo' || type === 'note') {
         if (!isUnlocked()) return;
-        inspectObject(target);
+        showNoteReader(target.userData.noteId);
     } else if (type === 'key') {
         pickUpKey(target);
     } else if (type === 'floorboard') {
@@ -615,10 +631,12 @@ function handleInteractableClick(object) {
         toggleFloorboard(target.userData.boardId);
     } else if (type === 'frame') {
         if (!isUnlocked()) return;
-        inspectObject(target);
+        // Show options directly — no camera reposition
+        showPhotoOptions(target.userData.frameId);
     } else if (type === 'screen') {
         if (!isUnlocked()) return;
-        inspectObject(target);
+        // Show options directly — no camera reposition
+        showVideoOptions(target.userData.screenId);
     }
 }
 
@@ -925,14 +943,16 @@ function onKeyUp(event) {
 // Outside: left/right rotates the exteriorGroup model around Y
 // Inside: absolute yaw/pitch free-look (FPV style)
 
-export function updateLookAround() {
+export function updateLookAround(delta = 0.016) {
+    const speed = LOOK_SPEED * delta; // frame-rate independent
+
     // During intro orbit: arrow keys rotate the house even though input is disabled
     if (isSpinning()) {
         if (keysDown.has('ArrowLeft')) {
-            exteriorGroup.rotation.y += lookSpeed;
+            exteriorGroup.rotation.y += speed;
         }
         if (keysDown.has('ArrowRight')) {
-            exteriorGroup.rotation.y -= lookSpeed;
+            exteriorGroup.rotation.y -= speed;
         }
         mansionGroup.rotation.y = exteriorGroup.rotation.y;
         return;
@@ -957,16 +977,16 @@ export function updateLookAround() {
         if (!node) return;
         // ── Outside: rotate the model ──
         if (keysDown.has('ArrowLeft')) {
-            exteriorGroup.rotation.y += lookSpeed;
+            exteriorGroup.rotation.y += speed;
         }
         if (keysDown.has('ArrowRight')) {
-            exteriorGroup.rotation.y -= lookSpeed;
+            exteriorGroup.rotation.y -= speed;
         }
         if (keysDown.has('ArrowUp')) {
-            lookOffset.y = Math.min(lookOffset.y + lookSpeed, Math.PI / 3);
+            lookOffset.y = Math.min(lookOffset.y + speed, Math.PI / 3);
         }
         if (keysDown.has('ArrowDown')) {
-            lookOffset.y = Math.max(lookOffset.y - lookSpeed, -Math.PI / 6);
+            lookOffset.y = Math.max(lookOffset.y - speed, -Math.PI / 6);
         }
 
         // Apply vertical look offset
@@ -979,19 +999,19 @@ export function updateLookAround() {
         // ── Inside: FPV free-look with arrow keys ──
         let changed = false;
         if (keysDown.has('ArrowLeft')) {
-            lookOffset.x += lookSpeed;
+            lookOffset.x += speed;
             changed = true;
         }
         if (keysDown.has('ArrowRight')) {
-            lookOffset.x -= lookSpeed;
+            lookOffset.x -= speed;
             changed = true;
         }
         if (keysDown.has('ArrowUp')) {
-            lookOffset.y = Math.min(lookOffset.y + lookSpeed, Math.PI / 2.5);
+            lookOffset.y = Math.min(lookOffset.y + speed, Math.PI / 2.5);
             changed = true;
         }
         if (keysDown.has('ArrowDown')) {
-            lookOffset.y = Math.max(lookOffset.y - lookSpeed, -Math.PI / 2.5);
+            lookOffset.y = Math.max(lookOffset.y - speed, -Math.PI / 2.5);
             changed = true;
         }
 

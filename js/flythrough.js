@@ -13,7 +13,7 @@ import { gameState, setFogInterior } from './main.js';
 import { showRoomName, showDescription, hideDescription, hideRoomName, showRoomMenu, hideRoomMenu, refreshRoomMenu } from './ui.js';
 import { cameraNodes } from './data/nodes.js';
 import { rooms, roomEntryNodes } from './data/rooms.js';
-import { showWindowGhost, hideWindowGhost, startExteriorGhosts } from './ghost.js';
+import { startExteriorGhosts } from './ghost.js';
 import { mansionGroup } from './model.js';
 
 const gsap = window.gsap;
@@ -90,9 +90,7 @@ export function startIntro() {
             const subline = document.getElementById('title-subline');
             if (subline) subline.classList.add('visible');
 
-            // Window ghost appears during orbit
-            setTimeout(() => showWindowGhost(), 6000);
-            setTimeout(() => hideWindowGhost(), 10000);
+            // Window ghost removed — multiplayer ghosts only
         },
     });
 

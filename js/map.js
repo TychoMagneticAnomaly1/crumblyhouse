@@ -8,7 +8,7 @@ import { gameState } from './main.js';
 import { getGhostWorldPosition, getGhostFloor, getGhostRoom, pinGhostToRoom } from './ghost.js';
 import { transitionToNode } from './navigation.js';
 import { hideRoomMenu, showRoomMenu, registerMapOpener } from './ui.js';
-import { startReverseFlythrough, canReverseFlythrough } from './flythrough.js';
+import { startReverseFlythrough, canReverseFlythrough, flyToRoom } from './flythrough.js';
 
 // ── DOM refs ──
 
@@ -468,8 +468,7 @@ function onCanvasClick(e) {
 
             closeMap();
             if (roomId !== gameState.currentRoom) {
-                const entryNode = roomEntryNodes[roomId];
-                if (entryNode) transitionToNode(entryNode);
+                flyToRoom(roomId);
             }
             return;
         }

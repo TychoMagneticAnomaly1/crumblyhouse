@@ -207,7 +207,13 @@ function json(data, status = 200, extra = {}) {
 // ── Photo handlers ──
 
 async function handlePhotoUpload(request, env, headers) {
-    const formData = await request.formData();
+    let formData;
+    try {
+        formData = await request.formData();
+    } catch (e) {
+        return json({ error: 'Invalid form data' }, 400, headers);
+    }
+
     const file = formData.get('file');
     const thumbnail = formData.get('thumbnail');
     const locationId = formData.get('locationId');
@@ -226,16 +232,47 @@ async function handlePhotoUpload(request, env, headers) {
     const r2Key = `photos/${id}.${ext}`;
     const thumbR2Key = `photos/${id}-thumb.jpg`;
 
-    // Store original
-    await env.CRUMBLY_R2.put(r2Key, file.stream(), {
-        httpMetadata: { contentType: file.type },
+    // Store original — always succeeds or the whole upload fails
+    const fileBytes = await file.arrayBuffer();
+    await env.CRUMBLY_R2.put(r2Key, fileBytes, {
+        httpMetadata: { contentType: file.type || 'image/jpeg' },
     });
 
-    // Store thumbnail (if provided, otherwise use original as fallback)
-    if (thumbnail) {
-        await env.CRUMBLY_R2.put(thumbR2Key, thumbnail.stream(), {
-            httpMetadata: { contentType: 'image/jpeg' },
-        });
+    let hasThumb = false;
+
+    // Strategy 1: Client-provided thumbnail
+    if (thumbnail && thumbnail.size > 0) {
+        try {
+            await env.CRUMBLY_R2.put(thumbR2Key, thumbnail.stream(), {
+                httpMetadata: { contentType: 'image/jpeg' },
+            });
+            hasThumb = true;
+        } catch (e) {
+            console.log('Client thumbnail store failed:', e.message);
+        }
+    }
+
+    // Strategy 2: Server-side resize via Cloudflare Image Resizing (if available)
+    if (!hasThumb) {
+        try {
+            // Cloudflare Image Resizing works by fetching the image URL with cf.image options
+            // We need to serve the original first, then fetch it with resize params
+            const originalUrl = new URL(`/api/photos/${id}/original`, request.url);
+            const resized = await fetch(originalUrl.toString(), {
+                cf: { image: { width: 512, height: 512, fit: 'contain', quality: 75, format: 'jpeg' } },
+            });
+            if (resized.ok) {
+                const resizedBytes = await resized.arrayBuffer();
+                if (resizedBytes.byteLength > 0 && resizedBytes.byteLength < fileBytes.byteLength) {
+                    await env.CRUMBLY_R2.put(thumbR2Key, resizedBytes, {
+                        httpMetadata: { contentType: 'image/jpeg' },
+                    });
+                    hasThumb = true;
+                }
+            }
+        } catch (e) {
+            // Image Resizing not available on this plan — that's OK
+        }
     }
 
     const metadata = {
@@ -243,8 +280,8 @@ async function handlePhotoUpload(request, env, headers) {
         locationId,
         locationType,
         r2Key,
-        thumbR2Key: thumbnail ? thumbR2Key : r2Key,
-        contentType: file.type,
+        thumbR2Key: hasThumb ? thumbR2Key : r2Key,
+        contentType: file.type || 'image/jpeg',
         width: parseInt(formData.get('width') || '0'),
         height: parseInt(formData.get('height') || '0'),
         thumbWidth: parseInt(formData.get('thumbWidth') || '0'),

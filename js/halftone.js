@@ -103,14 +103,16 @@ export function createHalftoneComposer(renderer, sceneRef, cameraRef) {
     composer.addPass(effectPass);
 
     // ── Godrays — volumetric sun light ──
+    // Reduce quality on mobile for performance
+    const isMobile = navigator.maxTouchPoints > 0 && window.innerWidth < 1024;
     _godraysPass = new GodraysPass(sunLight, cameraRef, {
         density: 0.026,
         maxDensity: 0.73,
         edgeStrength: 5,
         edgeRadius: 3.3,
         distanceAttenuation: 1.74,
-        color: new THREE.Color(0xFCDCA2),
-        raymarchSteps: 133,
+        color: new THREE.Color(0xFFD8A0),  // warmer golden tone
+        raymarchSteps: isMobile ? 48 : 133,
         blur: true,
         gammaCorrection: true,
     });
@@ -206,7 +208,73 @@ export function setGodraysIntensity(t) {
     _godraysPass.enabled = t > 0.05;
 }
 
+// ── Adaptive Quality — auto-throttle godrays based on frame rate ──
+// Samples FPS over a rolling window. If sustained below threshold, reduce
+// godrays steps. Recovers when FPS improves. Checks every 2 seconds.
+
+const _fpsHistory = [];
+const FPS_SAMPLE_INTERVAL = 2000; // ms between quality checks
+const FPS_LOW_THRESHOLD = 28;     // below this = reduce quality
+const FPS_HIGH_THRESHOLD = 45;    // above this = restore quality
+const STEPS_HIGH = 133;
+const STEPS_MED = 64;
+const STEPS_LOW = 32;
+
+let _lastFpsCheck = 0;
+let _frameCount = 0;
+let _lastFrameTime = 0;
+let _currentSteps = null; // set on first render
+let _initTime = 0; // warm-up: don't adapt during first 10 seconds
+
+function adaptiveQualityCheck(now) {
+    _frameCount++;
+    if (!_lastFpsCheck) { _lastFpsCheck = now; _initTime = now; return; }
+
+    // Don't adapt during first 10 seconds — loading, intro, settling
+    if (now - _initTime < 10000) { _frameCount = 0; _lastFpsCheck = now; return; }
+
+    const elapsed = now - _lastFpsCheck;
+    if (elapsed < FPS_SAMPLE_INTERVAL) return;
+
+    const fps = (_frameCount / elapsed) * 1000;
+    _frameCount = 0;
+    _lastFpsCheck = now;
+
+    if (!_godraysPass) return;
+    if (_currentSteps === null) {
+        // Initialize from the pass's current value
+        const isMobile = navigator.maxTouchPoints > 0 && window.innerWidth < 1024;
+        _currentSteps = isMobile ? 48 : STEPS_HIGH;
+    }
+
+    // setParams requires ALL params — spread current values, override only steps
+    function applySteps(steps) {
+        const current = _godraysPass.lastParams ? { ..._godraysPass.lastParams } : {};
+        current.raymarchSteps = steps;
+        _godraysPass.setParams(current);
+    }
+
+    if (fps < FPS_LOW_THRESHOLD) {
+        // Drop quality
+        if (_currentSteps > STEPS_LOW) {
+            _currentSteps = _currentSteps <= STEPS_MED ? STEPS_LOW : STEPS_MED;
+            applySteps(_currentSteps);
+            console.log(`Adaptive quality: godrays → ${_currentSteps} steps (${fps.toFixed(0)} fps)`);
+        }
+    } else if (fps > FPS_HIGH_THRESHOLD && _currentSteps < STEPS_HIGH) {
+        // Restore quality gradually
+        const isMobile = navigator.maxTouchPoints > 0 && window.innerWidth < 1024;
+        const maxSteps = isMobile ? STEPS_MED : STEPS_HIGH;
+        if (_currentSteps < maxSteps) {
+            _currentSteps = _currentSteps < STEPS_MED ? STEPS_MED : STEPS_HIGH;
+            applySteps(_currentSteps);
+            console.log(`Adaptive quality: godrays → ${_currentSteps} steps (${fps.toFixed(0)} fps)`);
+        }
+    }
+}
+
 export function renderHalftone() {
+    adaptiveQualityCheck(performance.now());
     if (composer) {
         composer.render();
     } else if (_renderer && _scene && _camera) {

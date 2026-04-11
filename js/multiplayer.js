@@ -16,7 +16,7 @@ const SEND_RATE = 100;             // ms between position broadcasts (10 Hz)
 const INTERPOLATION_SPEED = 8;     // lerp factor per second
 const FADE_IN_SPEED = 0.8;         // seconds to fully appear
 const FADE_OUT_SPEED = 1.5;        // seconds to fully disappear
-const STALE_TIMEOUT = 5000;        // ms — remove ghost if no update
+const STALE_TIMEOUT = 10000;       // ms — fade ghost after 10s without position updates
 const MAX_GHOSTS = 20;
 const POSITION_THRESHOLD = 0.05;   // min distance to trigger send
 const YAW_THRESHOLD = 0.02;        // min yaw change to trigger send
@@ -294,4 +294,23 @@ export function disconnectMultiplayer() {
 
 export function getMultiplayerCount() {
     return remotePlayers.size;
+}
+
+// Get the nearest remote player's current position (for magnetize)
+export function getNearestPlayerPosition() {
+    if (remotePlayers.size === 0) return null;
+    let nearest = null;
+    let nearestDist = Infinity;
+    for (const player of remotePlayers.values()) {
+        if (player.fadeState === 'out') continue;
+        const dx = player.currentPos.x - camera.position.x;
+        const dy = player.currentPos.y - camera.position.y;
+        const dz = player.currentPos.z - camera.position.z;
+        const dist = dx * dx + dy * dy + dz * dz;
+        if (dist < nearestDist) {
+            nearestDist = dist;
+            nearest = player.currentPos.clone();
+        }
+    }
+    return nearest;
 }

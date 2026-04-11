@@ -245,8 +245,10 @@ export function markBoardContent(boardId) {
 const PROXIMITY_DIST_SQ = 3 * 3; // 3 units squared
 const PROXIMITY_Y_THRESHOLD = 3;  // skip boards on other floors
 
+let _proxFrame = 0;
 export function updateFloorboardProximity() {
     if (!isUnlocked()) return;
+    if (++_proxFrame % 5 !== 0) return; // throttle to every 5th frame
     const camPos = camera.position;
 
     for (const [boardId, entry] of floorboards) {

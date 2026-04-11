@@ -173,6 +173,17 @@ export function animateSheet(group, time) {
     const body = group.userData.bodyMesh;
     if (!body) return;
 
+    // Skip vertex deformation if ghost is far from camera (beyond fog)
+    if (camera) {
+        const dx = group.position.x - camera.position.x;
+        const dz = group.position.z - camera.position.z;
+        if (dx * dx + dz * dz > 3600) { // > 60 units
+            // Still update shader time (cheap) but skip expensive vertex work
+            if (body.material.uniforms) body.material.uniforms.time.value = time;
+            return;
+        }
+    }
+
     // Shimmer the point light — gentle flickering glow
     const light = group.userData.light;
     const groundLight = group.userData.groundLight;
@@ -721,17 +732,32 @@ export function getGhostFloor() {
 
 export function initGhost() {
     createExteriorGhosts();
-    createInteriorGhost();
-    createWindowGhost();
+    // Interior ghost disabled — multiplayer ghosts represent visitors
+    // Window ghost removed
+}
+
+// ── Clean up exterior ghosts after entering the house ──
+// Removes meshes from scene and disposes geometry/material.
+export function cleanupExteriorGhosts() {
+    for (const ghost of exteriorGhosts) {
+        exteriorGroup.remove(ghost);
+        ghost.traverse((child) => {
+            if (child.geometry) child.geometry.dispose();
+            if (child.material) {
+                if (child.material.dispose) child.material.dispose();
+            }
+        });
+        // Remove attached light
+        if (ghost.userData.light) {
+            exteriorGroup.remove(ghost.userData.light);
+        }
+    }
+    exteriorGhosts.length = 0;
 }
 
 export function updateGhost(deltaTime) {
-    // Skip normal path update while doorway pass is active
     updateExteriorGhosts(deltaTime);
-    if (!doorwayPassActive) {
-        updateInteriorGhost(deltaTime);
-    }
-    updateWindowGhost(deltaTime);
+    // Interior ghost and window ghost removed — multiplayer ghosts only
 }
 
 export function getGhostRoom() {

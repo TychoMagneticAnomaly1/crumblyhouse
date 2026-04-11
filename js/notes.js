@@ -771,6 +771,96 @@ export function showNoteReader(noteId) {
     });
 }
 
+// ── Photo Viewer — for placed photos on walls/surfaces ──
+// Shows the photo full-screen with download, reposition, delete actions.
+
+export function showPhotoViewer(noteId) {
+    const entry = placedPhotoMap.get(noteId);
+    if (!entry) return;
+
+    const existing = document.getElementById('photo-viewer-modal');
+    if (existing) existing.remove();
+
+    const modal = document.createElement('div');
+    modal.id = 'photo-viewer-modal';
+    modal.style.cssText = `
+        position: fixed; inset: 0; z-index: 300;
+        background: rgba(10,10,15,0.85); display: flex;
+        flex-direction: column; align-items: center; justify-content: center;
+    `;
+
+    const img = document.createElement('img');
+    img.src = entry.imageUrl;
+    img.style.cssText = `
+        max-width: 85vw; max-height: 65vh; object-fit: contain;
+        border-radius: 4px; box-shadow: 0 4px 24px rgba(0,0,0,0.5);
+    `;
+    modal.appendChild(img);
+
+    const actions = document.createElement('div');
+    actions.style.cssText = `
+        display: flex; gap: 12px; margin-top: 16px;
+    `;
+
+    const btnStyle = `
+        padding: 8px 20px; border: 1px solid rgba(255,208,128,0.3); border-radius: 4px;
+        background: rgba(255,208,128,0.08); font-family: 'Cormorant Garamond', serif;
+        font-size: 0.9rem; color: #ffd080; cursor: pointer;
+    `;
+
+    const downloadBtn = document.createElement('a');
+    // Try to get the original photo URL from the note text [photo:{id}]
+    const photoIdMatch = entry.data.text?.match(/\[photo:(.+?)\]/);
+    if (photoIdMatch) {
+        downloadBtn.href = `/api/photos/${photoIdMatch[1]}/original`;
+    } else {
+        downloadBtn.href = entry.imageUrl;
+    }
+    downloadBtn.download = 'crumbly-photo.jpg';
+    downloadBtn.style.cssText = btnStyle;
+    downloadBtn.textContent = 'Download';
+
+    const repositionBtn = document.createElement('button');
+    repositionBtn.style.cssText = btnStyle;
+    repositionBtn.textContent = 'Reposition';
+
+    const deleteBtn = document.createElement('button');
+    deleteBtn.style.cssText = btnStyle;
+    deleteBtn.textContent = 'Delete';
+
+    const closeBtn = document.createElement('button');
+    closeBtn.style.cssText = btnStyle;
+    closeBtn.textContent = 'Close';
+
+    actions.appendChild(downloadBtn);
+    actions.appendChild(repositionBtn);
+    actions.appendChild(deleteBtn);
+    actions.appendChild(closeBtn);
+    modal.appendChild(actions);
+    document.body.appendChild(modal);
+
+    const close = () => modal.remove();
+
+    closeBtn.addEventListener('click', close);
+    modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
+
+    repositionBtn.addEventListener('click', () => {
+        close();
+        setTimeout(() => enterPlacementMode(noteId), 300);
+    });
+
+    deleteBtn.addEventListener('click', async () => {
+        close();
+        try {
+            await deleteNote(noteId);
+            removeNoteFromScene(noteId);
+            placedPhotoMap.delete(noteId);
+        } catch (err) {
+            console.error('Photo delete failed:', err);
+        }
+    });
+}
+
 // ── Remote sync helpers — called by multiplayer.js ──
 
 export function updateNoteInScene(noteId, text) {
@@ -797,4 +887,29 @@ export function removeNoteFromScene(noteId) {
 
 export function isNote(noteId) {
     return noteMap.has(noteId);
+}
+
+// ── Distance-based visibility ──
+// Hide notes and placed photos until the player is nearby.
+// Called from the animation loop. Prevents glowing notes from being
+// visible through walls during the intro flyover.
+
+const NOTE_VISIBLE_DIST_SQ = 20 * 20; // 20 units — roughly one room away
+let _noteVisFrame = 0;
+
+export function updateNoteVisibility() {
+    _noteVisFrame++;
+    if (_noteVisFrame % 5 !== 0) return; // every 5th frame
+
+    const cx = camera.position.x;
+    const cy = camera.position.y;
+    const cz = camera.position.z;
+
+    for (const [, entry] of noteMap) {
+        const p = entry.group.position;
+        const dx = p.x - cx;
+        const dy = p.y - cy;
+        const dz = p.z - cz;
+        entry.group.visible = (dx * dx + dy * dy + dz * dz) < NOTE_VISIBLE_DIST_SQ;
+    }
 }

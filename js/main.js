@@ -3,7 +3,7 @@ import { scene, camera, houseGroup, furnitureGroup, exteriorGroup, sunLight } fr
 import { renderer, onResize, checkResize, setResizeCallback } from './renderer.js';
 import { initFrames } from './frames.js';
 import { initScreens, updateScreens } from './screens.js';
-import { initNotes, showNoteEditor, enterPlacementMode, enterPhotoPlacementMode } from './notes.js';
+import { initNotes, showNoteEditor, enterPlacementMode, enterPhotoPlacementMode, updateNoteVisibility } from './notes.js';
 import { generateFloorboards, updateFloorboardProximity, initFloorboardUI, initFloorboardContentSync, enterFloorboardEditMode } from './floorboards.js';
 import { updateFloorboardViewer } from './floorboard-viewer.js';
 import { initExteriorParticles, updateParticles } from './particles.js';
@@ -13,10 +13,10 @@ import { initMovement, updateMovement, isPlayerMoving, toggleWallCollision } fro
 import { rooms } from './data/rooms.js';
 import { cameraNodes } from './data/nodes.js';
 import { createHalftoneComposer, resizeHalftone, renderHalftone, initRenderRefs, updateTiltShiftFocus, setTiltShiftExterior, setTiltShiftInterior, setGodraysIntensity } from './halftone.js';
-import { initGhost, updateGhost, getGhostPositionInRoom, triggerGhostDoorwayPass, enableInteriorGhost } from './ghost.js';
+import { initGhost, updateGhost, getGhostPositionInRoom, triggerGhostDoorwayPass, enableInteriorGhost, cleanupExteriorGhosts } from './ghost.js';
 import { startIntro, updateIntroSpin, isIntroComplete, isSpinning, canFlythrough, startFlythrough, registerGhostDoorwayCallback, registerFlythroughLandCallback, skipIntroAndFlythrough } from './flythrough.js';
 import { initControls, isControlPanelOpen } from './controls.js';
-import { initMultiplayer, updateMultiplayer } from './multiplayer.js';
+import { initMultiplayer, updateMultiplayer, getMultiplayerCount, getNearestPlayerPosition } from './multiplayer.js';
 import { initMap } from './map.js';
 // Gallery disabled — file kept for future re-enable
 // import { toggleGallery, isGalleryOpen } from './gallery.js';
@@ -275,7 +275,7 @@ function animate(time) {
     updateIntroSpin();
 
     // Arrow key / drag look-around
-    updateLookAround();
+    updateLookAround(delta);
 
     // WASD walking movement
     updateMovement(delta);
@@ -293,6 +293,9 @@ function animate(time) {
     // Floorboard proximity highlights + 3D viewer float
     updateFloorboardProximity();
     updateFloorboardViewer();
+
+    // Note/photo distance-based visibility — hide until nearby
+    updateNoteVisibility();
 
     // Video texture updates — pause distant screens, resume nearby
     updateScreens();
@@ -548,6 +551,44 @@ async function init() {
         photoBtn.addEventListener('click', () => enterPhotoPlacementMode());
     }
 
+    // Wire up "Magnetize" button — fly to nearest player
+    const magnetizeBtn = document.getElementById('magnetize-btn');
+    if (magnetizeBtn) {
+        magnetizeBtn.addEventListener('click', () => {
+            if (gameState.isTransitioning) return;
+            const targetPos = getNearestPlayerPosition();
+            if (!targetPos) return;
+
+            gameState.isTransitioning = true;
+            gameState.inputEnabled = false;
+
+            const gsap = window.gsap;
+            gsap.to(camera.position, {
+                x: targetPos.x,
+                y: targetPos.y,
+                z: targetPos.z,
+                duration: 2.5,
+                ease: 'power2.inOut',
+                onComplete: () => {
+                    gameState.isTransitioning = false;
+                    gameState.inputEnabled = true;
+                    syncLookFromCamera();
+                    showDescription('');
+                },
+            });
+        });
+
+        // Poll for other players — show/hide button (1s for snappy response)
+        setInterval(() => {
+            const count = getMultiplayerCount();
+            if (count > 0) {
+                magnetizeBtn.classList.add('visible');
+            } else {
+                magnetizeBtn.classList.remove('visible');
+            }
+        }, 1000);
+    }
+
     // Hide loading screen — intro begins
     const loadingEl = document.getElementById('loading');
     if (loadingEl) {
@@ -560,6 +601,8 @@ async function init() {
     // Register flythrough callbacks
     registerFlythroughLandCallback(() => {
         syncLookFromCamera();
+        // Clean up intro ghosts — they're done, multiplayer ghosts take over
+        cleanupExteriorGhosts();
         // Show "New Note" + "New Photo" buttons once player is inside (if authenticated)
         if (isUnlocked()) {
             const nb = document.getElementById('new-note-btn');
@@ -571,7 +614,6 @@ async function init() {
         setTiltShiftInterior();
         // Fade up godrays inside — warm light streaming through windows
         setGodraysIntensity(1.0);
-        // Interior ghost disabled — ghosts only represent other visitors
         // Connect to multiplayer presence — see other visitors as ghosts
         initMultiplayer();
     });

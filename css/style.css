@@ -551,7 +551,8 @@ html, body {
 /* ── New Note / Photo Buttons ── */
 
 #new-note-btn,
-#new-photo-btn {
+#new-photo-btn,
+#magnetize-btn {
     position: absolute;
     bottom: 30px;
     padding: 8px 18px;
@@ -582,6 +583,38 @@ html, body {
 #new-photo-btn:hover {
     border-color: rgba(246, 241, 231, 0.4);
     color: #F6F1E7;
+}
+
+#magnetize-btn {
+    position: absolute;
+    bottom: 30px;
+    left: 30px;
+    right: auto;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 1px solid rgba(150, 180, 255, 0.25);
+    border-radius: 50%;
+    background: rgba(10, 10, 15, 0.6);
+    color: rgba(150, 180, 255, 0.7);
+    font-size: 1.2rem;
+    line-height: 40px;
+    text-align: center;
+    cursor: pointer;
+    z-index: 10;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.4s ease, border-color 0.2s, transform 0.2s;
+}
+
+#magnetize-btn.visible {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+#magnetize-btn:hover {
+    border-color: rgba(150, 180, 255, 0.6);
+    transform: scale(1.1);
 }
 
 /* ── Note Editor Modal ── */
